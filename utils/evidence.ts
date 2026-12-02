@@ -199,32 +199,37 @@ export class EvidenceManager {
         const targetStyle = window.getComputedStyle(target);
         const targetRect = target.getBoundingClientRect();
         const targetHasBox = targetRect.width > 1 && targetRect.height > 1;
-        let hasHighlightBox = targetHasBox;
-        let highlightTarget = target;
-        if (!targetHasBox) {
-          let ancestor = target.parentElement;
-          while (ancestor && ancestor !== document.body) {
-            const rect = ancestor.getBoundingClientRect();
-            const style = window.getComputedStyle(ancestor);
+        const isVisibleInTree = (element: HTMLElement): boolean => {
+          let current: HTMLElement | null = element;
+          while (current) {
+            const style = window.getComputedStyle(current);
             if (
-              rect.width > 1 &&
-              rect.height > 1 &&
-              style.display !== 'none' &&
-              style.visibility !== 'hidden' &&
-              Number(style.opacity) > 0.01
-            ) {
-              highlightTarget = ancestor;
-              hasHighlightBox = true;
-              break;
-            }
-            ancestor = ancestor.parentElement;
+              style.display === 'none' ||
+              style.visibility === 'hidden' ||
+              style.visibility === 'collapse' ||
+              style.contentVisibility === 'hidden' ||
+              Number(style.opacity) <= 0.01
+            ) return false;
+            current = current.parentElement;
           }
+          return true;
+        };
+        const targetIsVisible = targetHasBox && isVisibleInTree(target);
+        let highlightTarget: HTMLElement | null = targetIsVisible ? target : target.parentElement;
+        while (highlightTarget) {
+          const rect = highlightTarget.getBoundingClientRect();
+          if (
+            rect.width > 1 &&
+            rect.height > 1 &&
+            isVisibleInTree(highlightTarget)
+          ) break;
+          highlightTarget = highlightTarget.parentElement;
         }
+        const hasHighlightBox = Boolean(highlightTarget);
+        const visibleTarget = highlightTarget ?? target;
+        visibleTarget.scrollIntoView({ block: 'center', inline: 'center' });
 
-        if (targetHasBox) target.scrollIntoView({ block: 'center', inline: 'center' });
-        else highlightTarget.scrollIntoView({ block: 'center', inline: 'center' });
-
-        const rect = highlightTarget.getBoundingClientRect();
+        const rect = visibleTarget.getBoundingClientRect();
         const marker = document.createElement('div');
         marker.id = 'audit-element-diagnostic';
         marker.style.position = 'fixed';
@@ -260,12 +265,21 @@ export class EvidenceManager {
         callout.style.whiteSpace = 'pre-wrap';
         callout.style.overflowWrap = 'anywhere';
         callout.style.boxShadow = '0 4px 18px rgba(0,0,0,.3)';
-        const outlineDescription = targetHasBox
+        const outlineDescription = targetIsVisible
           ? 'Red outline marks the control.'
           : hasHighlightBox
-            ? 'Control has no rendered box; red outline marks the nearest visible container.'
+            ? 'Control is not visible; red outline marks its nearest visible container.'
             : 'Control and ancestors have no rendered box; no on-page location can be outlined.';
-        callout.textContent = `AUDIT TARGET: ${targetDescription}\n${outlineDescription}\nSelector: ${cssSelector}\nSize: ${targetRect.width.toFixed(1)} x ${targetRect.height.toFixed(1)} px; display=${targetStyle.display}; visibility=${targetStyle.visibility}; opacity=${targetStyle.opacity}`;
+        const label =
+          target.getAttribute('aria-label') ||
+          (target.id ? document.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(target.id)}"]`)?.innerText : '') ||
+          target.closest('label')?.innerText ||
+          target.getAttribute('title') ||
+          (target instanceof HTMLInputElement ? target.value : '') ||
+          target.innerText ||
+          target.textContent ||
+          target.tagName.toLowerCase();
+        callout.textContent = `AUDIT TARGET: ${targetDescription}\nControl: ${label.replace(/\s+/g, ' ').trim()}\n${outlineDescription}\nSelector: ${cssSelector}\nSize: ${targetRect.width.toFixed(1)} x ${targetRect.height.toFixed(1)} px; display=${targetStyle.display}; visibility=${targetStyle.visibility}; opacity=${targetStyle.opacity}`;
         marker.appendChild(callout);
         document.documentElement.appendChild(marker);
 

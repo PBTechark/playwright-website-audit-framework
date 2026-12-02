@@ -304,14 +304,15 @@ export class HtmlReportGenerator {
   private summary(results: AuditResult[], issues: AuditIssue[]): Record<string, number | string> {
     const pages = new Set(results.map((result) => result.page.url)).size;
     const targets = new Set(results.map((result) => result.targetName || result.page.targetName)).size;
-    const weighted = issues.filter((issue) => issue.severity !== 'Suggestion').reduce((score, issue) => {
-      const penalty = issue.severity === 'Critical' ? 15 : issue.severity === 'High' ? 10 : issue.severity === 'Medium' ? 5 : 2;
+    const groups = this.groupIssues(issues);
+    const weighted = groups.filter((group) => group[0].severity !== 'Suggestion').reduce((score, group) => {
+      const severity = group[0].severity;
+      const penalty = severity === 'Critical' ? 15 : severity === 'High' ? 10 : severity === 'Medium' ? 5 : 2;
       return score - penalty;
     }, 100);
     const healthScore = Math.max(0, Math.min(100, weighted));
     const status = healthScore >= 90 ? 'Excellent' : healthScore >= 75 ? 'Healthy' : healthScore >= 50 ? 'Warning' : 'Needs Attention';
-    // Counted like the issue cards: one per problem per page, however many elements or viewports.
-    const groups = this.groupIssues(issues);
+    // Link failures are grouped by destination; other findings remain scoped to their source page.
     const bugGroups = groups.filter((group) => group[0].severity !== 'Suggestion');
     const count = (severity: AuditIssue['severity']) => bugGroups.filter((group) => group[0].severity === severity).length;
     return {
@@ -396,11 +397,24 @@ export class HtmlReportGenerator {
     metadata: { runId: string; history: Array<Record<string, number | string>> }
   ): void {
     ensureDir(outputDir);
-    const orderedIssues = [...issues].sort(
-      (left, right) => this.severityRank(left.severity) - this.severityRank(right.severity)
+    const userVisibleCategories = new Set<AuditIssue['category']>([
+      'Visual',
+      'Responsive',
+      'Header',
+      'Footer',
+      'Buttons',
+      'Forms',
+      'Interactions',
+      'Content',
+      'Images',
+      'Videos'
+    ]);
+    const orderedIssues = [...issues].sort((left, right) =>
+      Number(!userVisibleCategories.has(left.category)) - Number(!userVisibleCategories.has(right.category)) ||
+      this.severityRank(left.severity) - this.severityRank(right.severity)
     );
-    const blockingCount = issues.filter((issue) =>
-      isBlockingSeverity(issue.severity, auditConfig.qualityGateSeverity)
+    const blockingCount = this.groupIssues(issues).filter((group) =>
+      isBlockingSeverity(group[0].severity, auditConfig.qualityGateSeverity)
     ).length;
     const gateEnabled = auditConfig.qualityGateSeverity !== 'Off';
     const gateFailed = gateEnabled && blockingCount > 0;
@@ -515,7 +529,7 @@ export class HtmlReportGenerator {
     </section>
 
     <section id="issues" class="section">
-      <div class="section-heading"><h2>Issues</h2><p>The same problem found in several viewports is listed once, with every viewport it affects.</p></div>
+      <div class="section-heading"><h2>Issues</h2><p>User-visible visual and component findings are listed before crawl and metadata findings. The same problem found in several viewports is listed once, with every viewport it affects.</p></div>
       <div class="toolbar panel">
         <div class="field">        <label for="severityFilter">Classification</label>
         <select id="severityFilter"><option value="all">All classifications</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option><option>Suggestion</option></select></div>
@@ -626,10 +640,11 @@ export class HtmlReportGenerator {
       var query = (searchInput.value || '').trim().toLowerCase();
       var shown = 0;
       issueCards.forEach(function (card) {
+        var cardPages = JSON.parse(card.dataset.pages || '[]');
         var match = (severity === 'all' || card.dataset.severity === severity) &&
           (category === 'all' || card.dataset.category === category) &&
           (viewport === 'all' || (card.dataset.viewports || '').indexOf('|' + viewport + '|') !== -1) &&
-          (!pageFilter || card.dataset.page === pageFilter) &&
+          (!pageFilter || cardPages.indexOf(pageFilter) !== -1) &&
           (!query || (card.dataset.search || '').toLowerCase().indexOf(query) !== -1);
         card.hidden = !match;
         if (match) shown += 1;
@@ -715,6 +730,7 @@ export class HtmlReportGenerator {
         return {
           ids: (card.dataset.ids || '').split(' ').filter(Boolean),
           severity: card.dataset.severity, category: card.dataset.category, page: card.dataset.page,
+          sourcePages: JSON.parse(card.dataset.pages || '[]'),
           viewports: (card.dataset.viewports || '').split('|').filter(Boolean),
           issue: card.dataset.title, recommendation: card.dataset.fix, runId: reportRunId
         };
@@ -765,14 +781,34 @@ export class HtmlReportGenerator {
     fs.writeFileSync(path.join(outputDir, fileName), html, 'utf-8');
   }
 
-  /** The engine reports each page/viewport pair separately; one card per problem keeps the report readable. */
+  /** Repeated internal-link failures are combined by destination; other findings stay page-scoped. */
   private groupIssues(issues: AuditIssue[]): AuditIssue[][] {
     const groups = new Map<string, AuditIssue[]>();
     for (const issue of issues) {
-      const key = [issue.severity, issue.category, issue.url, issue.description].join('\u0000');
+      const selector = issue.selector ?? '';
+      const canonicalQualityIssue =
+        /Distorted Image|Upscaled Image|Unrecognized Image Payload|Broken Image Rendering|Missing Image Source|Image HTTP|Image rendering/i.test(issue.description);
+      const internalLinkFailure = issue.category === 'Links' &&
+        issue.description.startsWith('Internal link has a failure:');
+      const details = issue.details && typeof issue.details === 'object' && !Array.isArray(issue.details)
+        ? issue.details as { destinationUrl?: unknown }
+        : undefined;
+      const destinationUrl = typeof details?.destinationUrl === 'string'
+        ? details.destinationUrl
+        : internalLinkFailure
+          ? issue.description.slice('Internal link has a failure:'.length).trim()
+          : '';
+      const key = canonicalQualityIssue
+        ? ['image-quality', issue.url, issue.viewport, selector].join('\u0000')
+        : internalLinkFailure
+          ? ['internal-link-failure', issue.targetBaseUrl ?? issue.targetName ?? '', destinationUrl].join('\u0000')
+          : [issue.severity, issue.category, issue.url, issue.description].join('\u0000');
       groups.set(key, [...(groups.get(key) ?? []), issue]);
     }
-    return Array.from(groups.values());
+    const severityOrder = ['Critical', 'High', 'Medium', 'Low', 'Suggestion'];
+    return Array.from(groups.values()).map((group) =>
+      group.sort((left, right) => severityOrder.indexOf(left.severity) - severityOrder.indexOf(right.severity))
+    );
   }
 
   private issueGroupHtml(
@@ -784,22 +820,34 @@ export class HtmlReportGenerator {
   ): string {
     const first = group[0];
     const viewports = Array.from(new Set(group.map((issue) => issue.viewport)));
+    const pageUrls = Array.from(new Set(group.map((issue) => issue.url)));
     const selectors = Array.from(new Set(group.map((issue) => issue.selector).filter((value): value is string => Boolean(value))));
+    const sourcePages = pageUrls
+      .map((url) => `<div><a href="${this.escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${this.escape(url)}</a> <button type="button" class="copy-button" data-copy-text="${this.escapeAttr(url)}">Copy</button> <button type="button" class="link-button" data-filter-page="${this.escapeAttr(url)}">Only this page</button></div>`)
+      .join('');
     const { title, summary } = this.splitTitle(first.description);
     const expected = first.expected ?? `No ${first.category.toLowerCase()} defect should be present.`;
     const actual = this.splitMeasuredDetails(first.actual ?? first.description);
     const where = viewports.length <= 2 ? viewports.join(' and ') : `${viewports.length} viewports`;
+    const scope = pageUrls.length > 1
+      ? `across ${pageUrls.length} source pages and ${viewports.length} viewport${viewports.length === 1 ? '' : 's'}`
+      : `in ${where}`;
     const severityClass = first.severity.toLowerCase();
     const search = group
       .map((issue) => `${issue.category} ${issue.severity} ${issue.url} ${issue.viewport} ${issue.description} ${issue.selector ?? ''} ${issue.id}`)
       .join(' ');
 
-    const viewportLinks = viewports
-      .map((viewport) => {
-        const row = executionIndex.get(`${first.url}\u0000${viewport}`);
+    const executionLinks = new Map<string, { url: string; viewport: string }>();
+    for (const issue of group) {
+      executionLinks.set(`${issue.url}\u0000${issue.viewport}`, { url: issue.url, viewport: issue.viewport });
+    }
+    const viewportLinks = Array.from(executionLinks.values())
+      .map(({ url, viewport }) => {
+        const row = executionIndex.get(`${url}\u0000${viewport}`);
+        const title = `Go to ${url} (${viewport}) page execution`;
         return row === undefined
-          ? `<span class="chip">${this.escape(viewport)}</span>`
-          : `<a class="chip" href="#exec-${row}" title="Go to this page execution">${this.escape(viewport)}</a>`;
+          ? `<span class="chip" title="${this.escapeAttr(title)}">${this.escape(viewport)}</span>`
+          : `<a class="chip" href="#exec-${row}" title="${this.escapeAttr(title)}">${this.escape(viewport)}</a>`;
       })
       .join('');
 
@@ -840,11 +888,11 @@ export class HtmlReportGenerator {
       .map((issue) => `<h5>${this.escape(issue.viewport)}</h5><pre>${this.escape(JSON.stringify(issue.details, null, 2))}</pre>`)
       .join('');
 
-    return `<article class="issue sev-${severityClass}" id="issue-${index + 1}" data-severity="${this.escapeAttr(first.severity)}" data-category="${this.escapeAttr(first.category)}" data-viewports="|${this.escapeAttr(viewports.join('|'))}|" data-page="${this.escapeAttr(first.url)}" data-ids="${this.escapeAttr(group.map((issue) => issue.id).join(' '))}" data-title="${this.escapeAttr(first.description)}" data-fix="${this.escapeAttr(first.suggestedFix)}" data-search="${this.escapeAttr(search)}">
+    return `<article class="issue sev-${severityClass}" id="issue-${index + 1}" data-severity="${this.escapeAttr(first.severity)}" data-category="${this.escapeAttr(first.category)}" data-viewports="|${this.escapeAttr(viewports.join('|'))}|" data-page="${this.escapeAttr(first.url)}" data-pages="${this.escapeAttr(JSON.stringify(pageUrls))}" data-ids="${this.escapeAttr(group.map((issue) => issue.id).join(' '))}" data-title="${this.escapeAttr(first.description)}" data-fix="${this.escapeAttr(first.suggestedFix)}" data-search="${this.escapeAttr(search)}">
       <details open>
         <summary>
           <span class="severity-badge ${this.escapeAttr(first.severity)}"><i class="sev-mark ${severityClass}" aria-hidden="true"></i>${this.escape(first.severity)}</span>
-          <span class="issue-heading"><span class="issue-title">${this.escape(title)}</span><span class="issue-sub">${this.escape(first.category)} issue in ${this.escape(where)}</span></span>
+          <span class="issue-heading"><span class="issue-title">${this.escape(title)}</span><span class="issue-sub">${this.escape(first.category)} issue ${this.escape(scope)}</span></span>
           <span class="chevron" aria-hidden="true"></span>
         </summary>
         <div class="issue-body">
@@ -865,7 +913,7 @@ export class HtmlReportGenerator {
               .join('')}
           </div>
           <dl class="facts">
-            <div><dt>Page</dt><dd><a href="${this.escapeAttr(first.url)}" target="_blank" rel="noopener noreferrer">${this.escape(first.url)}</a> <button type="button" class="copy-button" data-copy-text="${this.escapeAttr(first.url)}">Copy</button> <button type="button" class="link-button" data-filter-page="${this.escapeAttr(first.url)}">Only this page</button></dd></div>
+            <div><dt>${pageUrls.length === 1 ? 'Page' : 'Source pages'}</dt><dd>${sourcePages}</dd></div>
             <div><dt>Target</dt><dd>${this.escape(first.targetName ?? 'N/A')}</dd></div>
             <div><dt>Viewports</dt><dd class="chips">${viewportLinks}</dd></div>
           </dl>
@@ -895,7 +943,11 @@ export class HtmlReportGenerator {
       )?.screenshots ?? [];
     const issueEvidence = issue.evidenceDetails ?? [];
     const evidencePaths = this.uniquePaths(
-      issue.evidence?.length ? issue.evidence : issue.category === 'Buttons' ? [] : fallbackEvidence.map((item) => item.path)
+      issueEvidence.length > 0
+        ? issueEvidence.map((item) => item.path)
+        : issue.evidence?.length
+          ? issue.evidence
+          : []
     );
     return evidencePaths.map((evidencePath) => {
       const metadata = issueEvidence.find((item) => item.path === evidencePath) ?? fallbackEvidence.find((item) => item.path === evidencePath);
@@ -1007,9 +1059,33 @@ export class HtmlReportGenerator {
     runId: string
   ): void {
     const rows = (values: unknown[], header = false, styleId?: string): string => `<Row>${values.map((value) => `<Cell${header ? ' ss:StyleID="Header"' : styleId ? ` ss:StyleID="${styleId}"` : ''}><Data ss:Type="String">${this.escapeXml(value)}</Data></Cell>`).join('')}</Row>`;
+    const issueGroups = this.groupIssues(issues);
     const findings = [
       ['Issue ID', 'Target', 'Page URL', 'Category', 'Issue', 'Severity', 'Viewport', 'Browser', 'Device', 'Resolution', 'Expected', 'Actual', 'Business Impact', 'Recommendation', 'Selector', 'Timestamp', 'Evidence'],
-      ...issues.map((issue) => [issue.id, issue.targetName ?? '', issue.url, issue.category, issue.description, issue.severity, issue.viewport, issue.browser ?? 'Chromium', issue.device ?? issue.viewport, issue.resolution?.label ?? '', issue.expected ?? '', issue.actual ?? '', issue.businessImpact ?? '', issue.suggestedFix, issue.selector ?? '', issue.timestamp ?? '', (issue.evidence ?? []).join(' | ')])
+      ...issueGroups.map((group) => {
+        const issue = group[0];
+        const uniqueValues = (values: Array<string | undefined>): string =>
+          Array.from(new Set(values.filter((value): value is string => Boolean(value)))).join(' | ');
+        return [
+          issue.id,
+          issue.targetName ?? '',
+          uniqueValues(group.map((item) => item.url)),
+          issue.category,
+          issue.description,
+          issue.severity,
+          uniqueValues(group.map((item) => item.viewport)),
+          issue.browser ?? 'Chromium',
+          issue.device ?? issue.viewport,
+          uniqueValues(group.map((item) => item.resolution?.label)),
+          issue.expected ?? '',
+          uniqueValues(group.map((item) => item.actual)),
+          issue.businessImpact ?? '',
+          issue.suggestedFix,
+          uniqueValues(group.map((item) => item.selector)),
+          uniqueValues(group.map((item) => item.timestamp)),
+          this.uniquePaths(group.flatMap((item) => item.evidence ?? []))
+        ];
+      })
     ];
     const pageMap = new Map<string, { target: string; count: number; suggestions: number; highest: string; viewports: Set<string> }>();
     for (const result of results) {

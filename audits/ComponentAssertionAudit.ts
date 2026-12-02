@@ -33,7 +33,8 @@ export class ComponentAssertionAudit {
           return selector ? [{ selector, reason: node.failureSummary ?? violation.help }] : [];
         })
       );
-    const raw = await page.evaluate((nameFailures) => {
+    const buttonNameSeverity: Severity = /^(?:Mobile|iPad Pro)\b/i.test(viewport) ? 'Suggestion' : 'Medium';
+    const raw = await page.evaluate(({ nameFailures, buttonNameSeverity }) => {
       type R = RawCheck;
       const out: R[] = [];
       const visible = (el: HTMLElement) => {
@@ -64,8 +65,13 @@ export class ComponentAssertionAudit {
             return false;
           }
         };
-        if (el.id) {
-          const candidate = `#${CSS.escape(el.id)}`;
+        const tag = el.tagName.toLowerCase();
+        for (const attribute of ['id', 'data-testid', 'data-test', 'aria-label', 'name', 'type', 'title']) {
+          const value = el.getAttribute(attribute);
+          if (!value) continue;
+          const candidate = attribute === 'id'
+            ? `#${CSS.escape(value)}`
+            : `${tag}[${attribute}="${CSS.escape(value)}"]`;
           if (uniquelySelectsElement(candidate)) return candidate;
         }
         const parts: string[] = [];
@@ -158,7 +164,13 @@ export class ComponentAssertionAudit {
 
       for (const button of Array.from(document.querySelectorAll<HTMLElement>('button,[role="button"],input[type="button"],input[type="submit"]')).filter((item) => !ignoredOverlay(item)).slice(0, 150)) {
         const disabled = button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true';
-        add('Button','Button visibility',visible(button),'High','A visible button',`visible=${visible(button)}`,'Button is visible.','Button is not visible.','Correct CSS visibility or remove the hidden control.',button);
+        const r = button.getBoundingClientRect();
+        const isHiddenNativeControl =
+          button instanceof HTMLInputElement &&
+          r.width === 0 &&
+          r.height === 0 &&
+          (button.type === 'submit' || button.type === 'button');
+        add('Button','Button visibility',visible(button) || isHiddenNativeControl,'Low','A visible button',`visible=${visible(button)}, renderedSize=${r.width.toFixed(1)}x${r.height.toFixed(1)}`,'Button is visible, or this native control has no customer-visible button surface.','Button is not visible.','Check whether this control should be available at the audited viewport and correct its visibility if needed.',button);
         add('Button','Button enabled',!disabled,'Medium','An enabled button',`disabled=${disabled}`,'Button is enabled.','Button is disabled.','Enable the button when its action is available.',button);
         if (visible(button)) {
           const nameFailure = nameFailures.find((failure) => {
@@ -173,7 +185,7 @@ export class ComponentAssertionAudit {
             'Button',
             'Button accessible name',
             !nameFailure,
-            'Medium',
+            buttonNameSeverity,
             'A meaningful accessible name recognized by axe-core',
             nameFailure ? `axe-core button-name rule failed: ${nameFailure.reason}` : 'axe-core button-name rule passed.',
             'Button has a meaningful accessible name.',
@@ -191,7 +203,7 @@ export class ComponentAssertionAudit {
       );
       add('Footer','Footer visibility',Boolean(footer && visible(footer)),'Medium','A visible footer',footer ? `visible=${visible(footer)}` : 'No footer found','Footer is visible.','Footer is missing or hidden.','Provide a visible contentinfo/footer region.',footer ?? undefined);
       return out;
-    }, buttonNameFailures);
+    }, { nameFailures: buttonNameFailures, buttonNameSeverity });
 
     for (const item of raw) {
       if (

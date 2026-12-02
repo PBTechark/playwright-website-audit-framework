@@ -118,6 +118,9 @@ export interface LinkFinding {
   redirectChain: string[];
   finalUrl?: string;
   linkType?: 'logo';
+  selector?: string;
+  linkText?: string;
+  sourceVisible?: boolean;
 }
 
 export interface ImageFinding {

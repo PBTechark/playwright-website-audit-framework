@@ -293,6 +293,7 @@ test.describe('Button validator evidence', () => {
     );
     expect(searchNameIssue).toBeDefined();
     expect(searchNameIssue?.description).toBe('Button accessible name: Button does not expose a usable accessible name.');
+    expect(searchNameIssue?.severity).toBe('Medium');
     expect(searchNameIssue?.actual).toContain('axe-core button-name rule failed');
     expect(searchNameIssue?.evidence).toHaveLength(1);
     expect(searchNameIssue?.evidence?.[0]).toContain(
@@ -366,12 +367,33 @@ test.describe('Button validator evidence', () => {
     );
 
     expect(issue?.viewport).toBe('Mobile Portrait');
+    expect(issue?.severity).toBe('Suggestion');
     expect(issue?.evidence).toHaveLength(1);
     expect(issue?.evidence?.[0]).toContain('component-audit-mobile/Mobile Portrait/example.com-mobile/component-');
     expect(issue?.evidence?.[0]).not.toContain('desktop-footer.png');
     expect(issue?.evidenceDetails).toEqual([
       expect.objectContaining({ annotated: true, width: 393, height: 852 })
     ]);
+  });
+
+  test('classifies button accessible-name findings as suggestions on iPad', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 1366 });
+    await page.setContent('<button type="button"></button>');
+
+    const result = await new ComponentAssertionAudit().run(
+      page,
+      'https://example.com/ipad',
+      'iPad Pro Portrait',
+      { loadTimeMs: 0, domContentLoadedMs: 0, totalRequests: 0, totalResourceBytes: 0 },
+      new BrowserSignalCollector(),
+      []
+    );
+    const issue = result.issues.find((candidate) =>
+      candidate.description.startsWith('Button accessible name:')
+    );
+
+    expect(issue?.severity).toBe('Suggestion');
+    expect(result.checks.find((check) => check.checkName === 'Button accessible name')?.severity).toBe('Suggestion');
   });
 
   test('continues to report a visible textless control when no icon is rendered', async ({ page }) => {
@@ -460,6 +482,43 @@ test.describe('Button validator evidence', () => {
         selector: expect.stringContaining('button')
       })
     ]));
+  });
+
+  test('reports hidden button visibility as Low and highlights its visible context', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.setContent(`
+      <style>
+        body { margin: 0; font: 16px Arial, sans-serif; }
+        section { width: 360px; margin: 100px auto; padding: 24px; background: #e8eef5; }
+        button { width: 180px; height: 48px; visibility: hidden; }
+      </style>
+      <section>
+        <p>Request a callback</p>
+        <button id="hidden-submit" type="submit">Submit request</button>
+      </section>
+    `);
+
+    const result = await new ComponentAssertionAudit().run(
+      page,
+      'https://example.com/hidden-submit',
+      'Desktop Full HD',
+      { loadTimeMs: 0, domContentLoadedMs: 0, totalRequests: 0, totalResourceBytes: 0 },
+      new BrowserSignalCollector(),
+      []
+    );
+    const issue = result.issues.find((candidate) =>
+      candidate.description === 'Button visibility: Button is not visible.'
+    );
+
+    expect(issue).toMatchObject({
+      severity: 'Low',
+      selector: '#hidden-submit',
+      evidence: [expect.any(String)]
+    });
+    expect(await page.locator(issue?.selector ?? '').count()).toBe(1);
+    const screenshotPath = path.join(process.cwd(), issue?.evidence?.[0] ?? '');
+    expect(fs.existsSync(screenshotPath)).toBe(true);
+    expect(fs.statSync(screenshotPath).size).toBeGreaterThan(1_000);
   });
 
   test('does not exempt unrelated hidden controls merely because they share visible navigation', async ({ page }) => {

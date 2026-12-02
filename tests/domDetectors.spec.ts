@@ -562,6 +562,58 @@ test('does not report aligned icon and text rows', async ({ page }) => {
   expect(defects.filter((item) => item.type === 'Icon/Text Alignment')).toHaveLength(0);
 });
 
+test('reports excessive empty regions as high severity on mobile and iPad only', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.setContent(`
+    <main>
+      <button>View All</button>
+      <div id="blank-carousel" class="carousel-slider" style="height:520px">
+        <span style="display:block;width:24px;height:3px;background:#1682d4"></span>
+      </div>
+      <h2>Next section</h2>
+    </main>
+  `);
+
+  const mobileDefects = await detectDomDefects(page, 'Mobile Portrait');
+  expect(mobileDefects).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      type: 'Excessive Responsive Whitespace',
+      selector: '#blank-carousel',
+      severity: 'High',
+      details: expect.objectContaining({ viewport: 'Mobile Portrait', height: 520 })
+    })
+  ]));
+
+  await page.setViewportSize({ width: 1024, height: 1366 });
+  const iPadDefects = await detectDomDefects(page, 'iPad Pro Portrait');
+  expect(iPadDefects).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      type: 'Excessive Responsive Whitespace',
+      selector: '#blank-carousel',
+      severity: 'High',
+      details: expect.objectContaining({ viewport: 'iPad Pro Portrait' })
+    })
+  ]));
+
+  const desktopDefects = await detectDomDefects(page, 'Desktop Full HD');
+  expect(desktopDefects.filter((item) => item.type === 'Excessive Responsive Whitespace')).toHaveLength(0);
+});
+
+test('does not report ordinary-sized empty responsive spacing', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.setContent(`
+    <main>
+      <button>View All</button>
+      <div id="normal-gap" style="height:200px"></div>
+      <h2>Next section</h2>
+    </main>
+  `);
+
+  const defects = await detectDomDefects(page, 'Mobile Portrait');
+
+  expect(defects.filter((item) => item.type === 'Excessive Responsive Whitespace')).toHaveLength(0);
+});
+
 test('detects repeated grid alignment, row height, and spacing inconsistencies', async ({ page }) => {
   await page.setContent(`
     <style>
@@ -587,6 +639,68 @@ test('detects repeated grid alignment, row height, and spacing inconsistencies',
     expect.objectContaining({ type: 'Repeated Row Height Mismatch', selector: '#cards' }),
     expect.objectContaining({ type: 'Spacing Inconsistency', selector: '#cards' })
   ]));
+});
+
+test('ignores asymmetric structural footer rows containing link sections and a form', async ({ page }) => {
+  await page.setViewportSize({ width: 1092, height: 760 });
+  await page.setContent(`
+    <style>
+      footer { display:block; width:1000px; }
+      .grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px; }
+      .cell { min-height:90px; }
+      .tall { height:320px; }
+      form { height:120px; }
+    </style>
+    <footer>
+      <div id="footer-grid" class="grid">
+        <div class="cell"><h3>Who we are</h3><a>About</a><a>Team</a></div>
+        <div class="cell"><h3>Who you are</h3><a>One</a><a>Two</a><a>Three</a><a>Four</a><a>Five</a></div>
+        <div class="cell"><h3>Start planning</h3><a>One</a><a>Two</a><a>Three</a><a>Four</a><a>Five</a><a>Six</a><a>Seven</a></div>
+        <div class="cell tall"><h3>Practice areas</h3><a>One</a><a>Two</a><a>Three</a><a>Four</a><a>Five</a><a>Six</a><a>Seven</a><a>Eight</a></div>
+        <form><h3>Newsletter</h3><input aria-label="Email"></form>
+      </div>
+    </footer>
+  `);
+  const defects = await detectDomDefects(page);
+  expect(defects.filter((item) => item.type === 'Repeated Row Height Mismatch')).toHaveLength(0);
+});
+
+test('ignores repeated-height comparisons for structurally different siblings outside landmarks', async ({ page }) => {
+  await page.setContent(`
+    <style>.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .item { background:#eee; }</style>
+    <main><div id="mixed" class="grid">
+      <article class="item card">Card</article><article class="item card">Card<br>Extra<br>Text<br>More</article>
+      <form class="item newsletter"><input aria-label="Email"></form>
+    </div></main>
+  `);
+  const defects = await detectDomDefects(page);
+  expect(defects.filter((item) => item.type === 'Repeated Row Height Mismatch')).toHaveLength(0);
+});
+
+test('preserves repeated card height checks and skips asymmetric grid-column spans', async ({ page }) => {
+  await page.setContent(`
+    <style>
+      #cards { display:grid; position:relative; width:400px; height:300px; }
+      .card { position:absolute; width:100px; height:100px; background:#eee; }
+      #cards .card:nth-child(1) { left:0; top:0; }
+      #cards .card:nth-child(2) { left:120px; top:0; }
+      #cards .card:nth-child(3) { left:240px; top:0; height:150px; }
+      #spans .narrow { grid-column:span 4; }
+      #spans .wide { grid-column:span 8; height:100px; }
+    </style>
+    <main><section id="cards" class="cards-grid"><article class="card">One</article><article class="card">Two</article><article class="card">Three</article></section>
+      <div id="spans" style="display:grid;position:relative;width:400px;height:200px;grid-template-columns:repeat(12,1fr)">
+        <article style="position:absolute;left:0;top:0;width:80px;height:100px" class="card narrow">Narrow</article>
+        <article style="position:absolute;left:100px;top:0;width:180px;height:100px" class="card wide">Wide</article>
+        <article style="position:absolute;left:300px;top:0;width:80px;height:100px" class="card narrow">Narrow</article>
+      </div>
+    </main>
+  `);
+  const defects = await detectDomDefects(page);
+  expect(defects).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'Repeated Row Height Mismatch', selector: '#cards' })
+  ]));
+  expect(defects.some((item) => item.type === 'Repeated Row Height Mismatch' && item.selector === '#spans')).toBe(false);
 });
 
 test('detects a misaligned horizontal form label and input pair', async ({ page }) => {

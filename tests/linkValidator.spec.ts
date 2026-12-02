@@ -20,6 +20,45 @@ async function withIsolatedLinkCache<T>(run: (cacheDir: string) => Promise<T>): 
   }
 }
 
+test('broken internal links identify the exact anchor and attach only its evidence', async ({ page }) => {
+  const server = createServer((request, response) => {
+    if (request.url === '/broken-path') {
+      response.writeHead(500, { 'content-type': 'text/html' });
+      response.end('<html><body>Server Error</body></html>');
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end('<html><body><main><a id="broken-link" href="/broken-path">Open broken page</a></main></body></html>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  await page.setContent(`<a id="broken-link" href="${baseUrl}/broken-path">Open broken page</a>`);
+  const api = await request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await withIsolatedLinkCache(async () => {
+      const result = await new LinkValidator(api, baseUrl).validate(page, `${baseUrl}/source`, 'Desktop');
+      const issue = result.issues.find((candidate) => candidate.description.includes('Internal link has a failure'));
+      expect(issue).toBeDefined();
+      expect(issue?.selector).toBe('#broken-link');
+      expect(issue?.details).toEqual(expect.objectContaining({
+        destinationUrl: `${baseUrl}/broken-path`,
+        linkText: 'Open broken page',
+        selector: '#broken-link'
+      }));
+      expect(issue?.evidence).toHaveLength(1);
+      expect(issue?.evidenceDetails?.[0]).toEqual(expect.objectContaining({
+        annotated: true
+      }));
+    });
+  } finally {
+    await api.dispose();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => error ? reject(error) : resolve())
+    );
+  }
+});
+
 test('reports visible CTA anchors that use placeholder href values', async ({ page }) => {
   await page.setContent(`
     <style>
@@ -282,12 +321,12 @@ test('reports a header logo that resolves to another hostname and includes its r
   }
 });
 
-test('checks each link destination once per run and reuses the status for later pages', async ({ page }) => {
+test('checks each successful link destination once per run and reuses its status for later pages', async ({ page }) => {
   let hits = 0;
   const server = createServer((_request, response) => {
     hits += 1;
-    response.writeHead(404, { 'content-type': 'text/html' });
-    response.end('Not found');
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end('Available');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -303,15 +342,98 @@ test('checks each link destination once per run and reuses the status for later 
     expect(hits).toBe(1);
     for (const [result, source] of [[first, `${origin}/one`], [second, `${origin}/two`]] as const) {
       expect(result.findings).toEqual([
-        expect.objectContaining({ sourceUrl: source, destinationUrl: `${origin}/missing`, statusCode: 404 })
+        expect.objectContaining({ sourceUrl: source, destinationUrl: `${origin}/missing`, statusCode: 200 })
       ]);
-      expect(result.issues[0].description).toContain('Internal link has a failure');
+      expect(result.issues).toHaveLength(0);
     }
   } finally {
     fs.rmSync(auditConfig.linkCacheDir, { recursive: true, force: true });
     await api.dispose();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('confirms API link failures in the browser and does not report a hidden but working menu link', async ({ page }) => {
+  const server = createServer((incoming, response) => {
+    if (incoming.headers.cookie === 'session=valid') {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('Available in browser session');
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'text/html' });
+    response.end('Unavailable without browser session');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const api = await request.newContext({ ignoreHTTPSErrors: true });
+
+  try {
+    await page.context().addCookies([{ name: 'session', value: 'valid', url: origin }]);
+    await page.setContent(`
+      <nav>
+        <ul><li><a href="${origin}/album" style="display:none">Photo Gallery</a></li></ul>
+      </nav>
+    `);
+    await withIsolatedLinkCache(async () => {
+      const result = await new LinkValidator(api, origin).validate(page, `${origin}/source`, 'Desktop');
+      const finding = result.findings.find((item) => item.destinationUrl === `${origin}/album`);
+
+      expect(finding).toMatchObject({
+        statusCode: 200,
+        sourceVisible: false,
+        finalUrl: `${origin}/album`
+      });
+      expect(finding?.failureType).toBeUndefined();
+      expect(result.issues.filter((issue) => issue.description.includes('Internal link has a failure'))).toHaveLength(0);
+    });
+  } finally {
+    await api.dispose();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => error ? reject(error) : resolve())
+    );
+  }
+});
+
+test('does not reuse cached 4xx responses after the destination recovers', async ({ page }) => {
+  await withIsolatedLinkCache(async () => {
+    let apiHits = 0;
+    let available = false;
+    const server = createServer((incoming, response) => {
+      if (incoming.headers['x-audit-probe'] === 'api') apiHits += 1;
+      response.writeHead(available ? 200 : 404, { 'content-type': 'text/html' });
+      response.end(available ? 'Recovered' : 'Not found');
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const api = await request.newContext({
+      extraHTTPHeaders: { 'x-audit-probe': 'api' }
+    });
+
+    try {
+      await page.setContent(`<a href="${origin}/recovering">Recovering page</a>`);
+      const validator = new LinkValidator(api, `${origin}/`);
+      const failed = await validator.validate(page, `${origin}/source-one`, 'Desktop');
+      expect(failed.issues).toEqual(
+        expect.arrayContaining([expect.objectContaining({ severity: 'High' })])
+      );
+
+      available = true;
+      const recovered = await validator.validate(page, `${origin}/source-two`, 'Desktop');
+      expect(apiHits).toBe(2);
+      expect(recovered.findings).toEqual([
+        expect.objectContaining({ destinationUrl: `${origin}/recovering`, statusCode: 200 })
+      ]);
+      expect(recovered.issues.filter((issue) => issue.description.includes('Internal link has a failure'))).toHaveLength(0);
+    } finally {
+      await api.dispose();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
 });
 
 test('retries a transient server error and reports the recovered link as healthy', async ({ page }) => {
@@ -354,8 +476,8 @@ test('rechecks cached server errors and does not cache persistent 5xx responses'
     let hits = 0;
     const server = createServer((_request, response) => {
       hits += 1;
-      response.writeHead(hits <= 3 ? 520 : 200, { 'content-type': 'text/html' });
-      response.end(hits <= 3 ? 'Transient edge error' : 'Recovered');
+      response.writeHead(hits <= 4 ? 520 : 200, { 'content-type': 'text/html' });
+      response.end(hits <= 4 ? 'Transient edge error' : 'Recovered');
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -384,15 +506,15 @@ test('rechecks cached server errors and does not cache persistent 5xx responses'
       await page.setContent(`<a href="${destinationUrl}">Recovering page</a>`);
       const validator = new LinkValidator(api, `${origin}/`);
       const failed = await validator.validate(page, `${origin}/source`, 'Desktop');
-      expect(hits).toBe(3);
+      expect(hits).toBe(4);
       expect(failed.issues).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ severity: 'Critical', actual: 'Received HTTP 520.' })
+          expect.objectContaining({ severity: 'High', actual: 'Browser navigation received HTTP 520.' })
         ])
       );
 
       const recovered = await validator.validate(page, `${origin}/source-two`, 'Desktop');
-      expect(hits).toBe(4);
+      expect(hits).toBe(5);
       expect(recovered.findings).toEqual([
         expect.objectContaining({ destinationUrl: destinationUrl, statusCode: 200 })
       ]);

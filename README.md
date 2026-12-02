@@ -123,7 +123,7 @@ The audit flow is automatic:
 
 Button visibility findings include a dedicated annotated screenshot, copied CSS selector, and element identification details (label, tag, computed visibility, and rendered size). If a hidden control has no rendered box, the evidence marks its nearest visible container and explains that the control itself has no visible location to outline. Button findings do not reuse unrelated page screenshots.
 
-Button validation also discovers icon-only links and controls (including Font Awesome and back-to-top patterns) without treating ordinary text navigation links as buttons. It checks accessible names, icon pseudo-elements/images/SVGs and loaded icon-font state, and target dimensions. Recognized back-to-top controls are checked after scrolling; activation is attempted only for a safe same-page top link or a `javascript:void(0)` control explicitly identified as back-to-top, and the original scroll position is restored. These findings use the existing button issue/evidence format; the site-wide accessibility issue filter and other audit categories are unchanged.
+Button validation also discovers icon-only links and controls (including Font Awesome and back-to-top patterns) without treating ordinary text navigation links as buttons. It checks accessible names, icon pseudo-elements/images/SVGs and loaded icon-font state, and target dimensions. Recognized back-to-top controls are checked after scrolling; activation is attempted only for a safe same-page top link or a `javascript:void(0)` control explicitly identified as back-to-top, and the original scroll position is restored. Generic button accessible-name findings are Medium on desktop and Suggestions on mobile and iPad. These findings use the existing button issue/evidence format; the site-wide accessibility issue filter and other audit categories are unchanged.
 
 The visual audit separately checks visible form controls and form-less filter/control groups sharing a horizontal row for vertical-center drift. Findings include per-control bounding boxes, the measured center spread and tolerance, and highlighted control evidence. Standalone controls are only compared when they share a local container, avoiding page-wide comparisons; stacked layouts and rows with fewer than three controls are ignored. This additive check does not change the existing DOM detector result cap or form label/input alignment check.
 
@@ -167,12 +167,20 @@ changed. Exports contain the currently visible findings after applying the dashb
 
 The report sections are linked: summary figures, severity bars, page cards and the findings counts
 in **Page executions** filter the issue list and jump to it, and each issue links to its page
-execution rows. The same problem found in several viewports is shown as one issue card listing every
+execution rows. User-visible visual, responsive, and component findings are listed before crawl and
+metadata findings. The same problem found in several viewports is shown as one issue card listing every
 affected viewport. Selecting a viewport in the filter also limits screenshots to that viewport: issue
 evidence and **Page executions** rows of other viewports are hidden. The dashboard does the same in
 its Issues and **Pages and screenshots** tabs, which share one viewport filter. **Download PDF** in the report header downloads a PDF rendered by the dashboard
 backend (`GET /api/audits/:id/report.pdf`); when a report file is opened directly from disk, the
 button opens the browser's print dialog, where it can be saved as a PDF.
+
+Repeated failed internal links to the same destination are consolidated into one finding per target,
+across source pages and viewports. The finding retains every affected source page, selector, viewport,
+and relevant evidence, and remains available when filtering by any of those pages. HTTP failures are
+rechecked through browser navigation before they are reported, so browser-accessible destinations
+aren't flagged from a request-only failure. Confirmed broken internal links are High severity; the
+report doesn't attach a misleading screenshot when the source link is hidden in a collapsed menu.
 
 Visual issue evidence includes an annotated defect-region derivative and, when available, the
 unmodified original capture. Use the `View annotated` action to locate the defect quickly and
@@ -257,9 +265,11 @@ Raster images are compared at their natural and displayed dimensions; enlargemen
 
 Repeated layouts are evaluated for grid/card column alignment, same-row height mismatch, inconsistent horizontal or vertical gaps, and label/input alignment. These checks augment the existing overlap, clipping, overflow, obstruction, empty-container, distortion, and layout-shift detectors.
 
+Mobile and iPad visual audits also flag large, mostly empty in-page regions as excessive responsive whitespace. The check is limited to those viewport profiles, requires a substantial visible region with no meaningful content, and assigns High severity when the empty area occupies a large share of the viewport.
+
 ### Video validation
 
-Native video players and embedded YouTube/Vimeo iframes are validated as user-facing media components. The framework reports realistic playback defects such as missing sources, HTTP failures, incorrect MIME types, unsupported codecs, hidden or clipped players, disabled or unresponsive play controls, blocked autoplay without a manual fallback, stuck loading indicators, black frames, frozen frames, stalled playback, stuck poster overlays, CORS playback failures, and blocked embedded players. Video findings are written to the main website report and `video-report.html` with selector, expected and actual behavior, severity, recommendation, technical details, and available screenshot evidence.
+Native video players and embedded YouTube/Vimeo iframes are validated as user-facing media components. When no player is present initially, the framework may activate one visible, explicitly labeled video launcher (for example, “Watch this video”), then inspect the resulting player for provider error messages and validate a detected modal's close control. For each embedded player, overlapping load, provider, and browser-security failures are consolidated into one finding with the individual causes retained in its details. The framework reports realistic playback defects such as missing sources, HTTP failures, incorrect MIME types, unavailable provider videos, unsupported codecs, hidden or clipped players, disabled or unresponsive play controls, blocked autoplay without a manual fallback, stuck loading indicators, black frames, frozen frames, stalled playback, stuck poster overlays, CORS playback failures, and blocked embedded players. Video findings are written to the main website report and `video-report.html` with selector, expected and actual behavior, severity, recommendation, technical details, and available screenshot evidence.
 
 ## Configuration
 

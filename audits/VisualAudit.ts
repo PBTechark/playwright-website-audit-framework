@@ -21,7 +21,7 @@ export class VisualAudit {
     const originalScrollY = await page.evaluate(() => window.scrollY);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(300);
-    const topVisualDefects = await detectDomDefects(page);
+    const topVisualDefects = await detectDomDefects(page, viewport);
     const topFormRowAlignmentDefects = await detectFormRowAlignmentDefects(page);
     const shiftDefects = await detectShiftDefects(page);
     const reloadShiftDefects = await detectReloadShiftDefects(page);
@@ -30,7 +30,7 @@ export class VisualAudit {
     // Evaluate static DOM defects in that real user state, then restore the original scroll position.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForTimeout(300);
-    const bottomVisualDefects = await detectDomDefects(page);
+    const bottomVisualDefects = await detectDomDefects(page, viewport);
     const bottomFormRowAlignmentDefects = await detectFormRowAlignmentDefects(page);
     if (shiftDefects.length > 0 || reloadShiftDefects.length > 0) {
       screenshots.push(await evidence.captureFullPage('layout-shift-after'));
@@ -57,9 +57,8 @@ export class VisualAudit {
     );
     const defects = Array.from(defectsByKey.values());
     const issues: AuditIssue[] = [];
-    const pageEvidence = screenshots.map((item) => item.path);
     for (const [index, defect] of defects.entries()) {
-      const issueEvidence = [...pageEvidence];
+      const issueEvidence: string[] = [];
       const issueEvidenceDetails: ScreenshotEvidence[] = [];
       const evidenceSelectors = defect.selector
         .split(' / ')
@@ -124,6 +123,15 @@ export class VisualAudit {
             issueEvidence.push(elementShot.path);
             issueEvidenceDetails.push(elementShot);
           }
+        }
+      }
+      if (issueEvidenceDetails.length === 0) {
+        const fallbackShot =
+          screenshots.find((shot) => shot.label === 'above-fold') ??
+          screenshots.find((shot) => shot.label === 'full-page');
+        if (fallbackShot) {
+          issueEvidence.push(fallbackShot.path);
+          issueEvidenceDetails.push(fallbackShot);
         }
       }
       issues.push(createIssue({

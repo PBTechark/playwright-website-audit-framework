@@ -133,6 +133,7 @@ export class ImageValidator {
         const rect = image.getBoundingClientRect();
         const style = getComputedStyle(image);
         const source = image.currentSrc || image.src || image.getAttribute('src') || '';
+        const srcAttribute = image.getAttribute('src')?.trim() || '';
         const isVector = /\.svg(?:$|[?#])/i.test(source) || /^data:image\/svg\+xml/i.test(source);
         const deviceScale = Math.max(1, window.devicePixelRatio || 1);
         const scaleX = image.naturalWidth > 0 ? rect.width * deviceScale / image.naturalWidth : 0;
@@ -165,6 +166,7 @@ export class ImageValidator {
         return {
           index,
           src: source,
+          srcAttribute,
           alt: image.getAttribute('alt'),
           loading: image.getAttribute('loading'),
           complete: image.complete,
@@ -341,7 +343,7 @@ export class ImageValidator {
       if (image.isUpscaled) {
         addFinding(
           'Upscaled Image',
-          'High',
+          'Medium',
           `The source image provides enough pixels for its ${image.width}x${image.height} CSS-pixel display size at device pixel ratio ${image.deviceScale} (within ${Math.round((upscaleTolerance - 1) * 100)}% tolerance).`,
           `Natural size ${image.naturalWidth}x${image.naturalHeight}; displayed size ${image.width}x${image.height} CSS px at ${image.deviceScale}x DPR; effective upscale ${image.upscaleRatio}x.`,
           'Serve a larger responsive source through srcset/sizes and avoid enlarging raster images beyond their natural dimensions.'

@@ -5,6 +5,7 @@ import { BrowserSignalCollector } from '../utils/browserSignals';
 import { mapWithConcurrency } from '../utils/concurrency';
 import { EvidenceManager } from '../utils/evidence';
 import { AuditCheck, AuditIssue, ScreenshotEvidence, Severity, VideoFinding } from '../utils/types';
+import { PopupValidator } from './PopupValidator';
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -72,9 +73,16 @@ type EmbeddedVideoSnapshot = {
   box: Box | null;
 };
 
+type VideoLauncherSnapshot = {
+  selector: string;
+  label: string;
+  box: Box | null;
+};
+
 type VideoDomSnapshot = {
   nativeVideos: NativeVideoSnapshot[];
   embeddedVideos: EmbeddedVideoSnapshot[];
+  videoLaunchers: VideoLauncherSnapshot[];
 };
 
 type SourceCheck = {
@@ -145,16 +153,82 @@ export class VideoValidator {
     pageEvidence: string[] = [],
     signals?: BrowserSignalCollector
   ): Promise<{ checks: AuditCheck[]; issues: AuditIssue[]; findings: VideoFinding[]; screenshots: ScreenshotEvidence[] }> {
-    const snapshot = await this.collectVideoDomSnapshot(page);
-    if (snapshot.nativeVideos.length === 0 && snapshot.embeddedVideos.length === 0) {
-      return { checks: [], issues: [], findings: [], screenshots: [] };
-    }
-
+    let snapshot = await this.collectVideoDomSnapshot(page);
     const checks: AuditCheck[] = [];
     const issues: AuditIssue[] = [];
     const findings: VideoFinding[] = [];
     const screenshots: ScreenshotEvidence[] = [];
     const evidenceManager = new EvidenceManager(page, url, viewport, targetName);
+    let launcherActivated = false;
+
+    if (
+      snapshot.nativeVideos.length === 0 &&
+      snapshot.embeddedVideos.length === 0 &&
+      snapshot.videoLaunchers.length > 0
+    ) {
+      const launcher = snapshot.videoLaunchers[0];
+      let clickError: string | undefined;
+      try {
+        await page.locator(launcher.selector).click({ timeout: 3_000 });
+        await page.waitForTimeout(700);
+        snapshot = await this.collectVideoDomSnapshot(page);
+        launcherActivated = true;
+      } catch (error) {
+        clickError = error instanceof Error ? error.message : String(error);
+      }
+
+      if (clickError) {
+        const evidence = await evidenceManager
+          .captureLocator('video-launcher-failure', page.locator(launcher.selector).first())
+          .catch(() => null);
+        if (evidence) screenshots.push(evidence);
+        const evidencePaths = evidence ? [evidence.path] : pageEvidence;
+        const recorded = recordAssertion({
+          component: 'Video',
+          checkName: 'Video launcher activation',
+          passed: false,
+          severity: 'High',
+          url,
+          viewport,
+          expected: 'An explicit video launcher opens a video player or video dialog.',
+          actual: `Could not activate "${launcher.label}": ${clickError}`,
+          passComment: 'The video launcher opened a player.',
+          failComment: 'Video Launcher Not Responding: The explicit video control could not be activated.',
+          recommendation: 'Make the video launcher clickable and ensure it opens the configured player.',
+          selector: launcher.selector,
+          evidence: evidencePaths,
+          boundingBox: launcher.box,
+          details: { targetName, launcher }
+        });
+        checks.push(recorded.check);
+        if (recorded.issue) {
+          issues.push(recorded.issue);
+          findings.push({
+            pageUrl: url,
+            videoUrl: url,
+            selector: launcher.selector,
+            playerType: 'embedded',
+            failureType: 'Video launcher activation',
+            severity: 'High',
+            expected: 'An explicit video launcher opens a video player or video dialog.',
+            actual: `Could not activate "${launcher.label}": ${clickError}`,
+            suggestedFix: 'Make the video launcher clickable and ensure it opens the configured player.',
+            evidence: evidencePaths[0],
+            details: { targetName, launcher }
+          });
+        }
+      }
+    }
+
+    if (snapshot.nativeVideos.length === 0 && snapshot.embeddedVideos.length === 0) {
+      if (launcherActivated) {
+        const popupResult = await new PopupValidator().validate(page, url, viewport, targetName);
+        checks.push(...popupResult.checks);
+        issues.push(...popupResult.issues);
+      }
+      return { checks, issues, findings, screenshots };
+    }
+
     const sourceChecks = await this.collectSourceChecks(page, snapshot);
 
     for (const video of snapshot.nativeVideos) {
@@ -582,38 +656,73 @@ export class VideoValidator {
         });
       }
 
-      if (embedCheck?.status && embedCheck.status >= 400) {
-        add({
-          checkName: 'Embedded Video Failed To Load',
-          passed: false,
-          severity: 'High',
-          expected: 'The embedded video iframe URL returns a successful response.',
-          actual: `${embed.src} returned HTTP ${embedCheck.status}.`,
-          passComment: 'The embedded video URL responds successfully.',
-          failComment: `Embedded Video Failed To Load: The ${embed.provider} player URL returned HTTP ${embedCheck.status}.`,
-          recommendation: 'Verify the embedded video ID, provider URL, privacy settings, and iframe embed configuration.',
-          responseStatus: embedCheck.status,
-          details: { embed, sourceCheck: embedCheck }
+      const playerError = await this.embeddedPlayerError(page, embed.selector);
+      const blockedSignal = this.embeddedBlockedSignal(signals, embed.src);
+      const failureReasons: Array<{ type: string; message: string }> = [];
+      if (embedCheck?.status !== undefined && embedCheck.status >= 400) {
+        failureReasons.push({
+          type: 'HTTP response',
+          message: `${embed.src} returned HTTP ${embedCheck.status}.`
+        });
+      }
+      if (playerError) {
+        failureReasons.push({
+          type: 'Provider player',
+          message: playerError
+        });
+      }
+      if (blockedSignal) {
+        failureReasons.push({
+          type: 'Browser security',
+          message: blockedSignal
         });
       }
 
-      const blockedSignal = this.embeddedBlockedSignal(signals, embed.src);
-      if (blockedSignal) {
+      if (failureReasons.length > 0) {
+        const actual = failureReasons
+          .map((reason) => `${reason.type}: ${reason.message}`)
+          .join(' | ');
         add({
           checkName: 'Embedded Video Failed To Load',
           passed: false,
           severity: 'High',
-          expected: 'The embedded player is allowed by browser security policy and loads in the page.',
-          actual: blockedSignal,
-          passComment: 'No browser security error was detected for the embedded player.',
-          failComment: 'Embedded Video Failed To Load: Browser security or provider restrictions blocked the embedded player.',
-          recommendation: 'Review CSP, X-Frame-Options, provider privacy settings, iframe permissions, and allowed embed domains.',
-          details: { embed, matchingSignals: this.signalTextsFor(signals, embed.src) }
+          expected: 'The third-party embedded player loads and displays playable video content without provider or browser errors.',
+          actual,
+          passComment: 'The embedded video loaded without provider or browser errors.',
+          failComment: `Embedded Video Failed To Load: ${actual}`,
+          recommendation: 'Verify the provider video ID and availability, restore or publish the video, and fix any failed requests or browser security restrictions.',
+          responseStatus: embedCheck?.status,
+          details: {
+            embed,
+            failureReasons,
+            sourceCheck: embedCheck,
+            playerError,
+            blockedSignal,
+            matchingSignals: this.signalTextsFor(signals, embed.src)
+          }
         });
       }
     }
 
+    if (launcherActivated) {
+      const popupResult = await new PopupValidator().validate(page, url, viewport, targetName);
+      checks.push(...popupResult.checks);
+      issues.push(...popupResult.issues);
+    }
+
     return { checks, issues, findings, screenshots };
+  }
+
+  private async embeddedPlayerError(page: Page, selector: string): Promise<string | undefined> {
+    let text = '';
+    try {
+      text = await page.frameLocator(selector).locator('body').innerText({ timeout: 1_500 });
+    } catch (error) {
+      if (!(error instanceof Error) || !/timeout/i.test(error.message)) throw error;
+    }
+    const normalized = text.replace(/\s+/g, ' ').trim();
+    const unavailableMessage = /(?:this video (?:does not|doesn't) exist|video (?:is )?(?:unavailable|not found|private|removed)|sorry.{0,60}(?:video|media).{0,60}(?:does not exist|not available|not found))/i;
+    return unavailableMessage.test(normalized) ? normalized.slice(0, 400) : undefined;
   }
 
   private async collectSourceChecks(page: Page, snapshot: VideoDomSnapshot): Promise<Map<string, SourceCheck>> {
@@ -988,7 +1097,25 @@ export class VideoValidator {
           };
         });
 
-      return { nativeVideos, embeddedVideos };
+      const launcherIntent = /\b(?:watch|play)\b[\s\S]{0,40}\bvideo\b|\bvideo\b[\s\S]{0,40}\b(?:watch|play)\b/i;
+      const videoLaunchers = Array.from(document.querySelectorAll<HTMLElement>(
+        'button:not([type="submit"]),[role="button"],[class~="play"],[class*="play-button" i],[data-video-launcher]'
+      ))
+        .filter(isVisible)
+        .filter((element) => !element.closest('a,form,[disabled],[aria-disabled="true"]'))
+        .map((element) => ({
+          element,
+          label: (element.innerText || element.getAttribute('aria-label') || element.getAttribute('title') || '').replace(/\s+/g, ' ').trim()
+        }))
+        .filter(({ label }) => launcherIntent.test(label))
+        .map(({ element, label }) => ({
+          selector: selectorFor(element),
+          label,
+          box: boxFor(element)
+        }))
+        .slice(0, 5);
+
+      return { nativeVideos, embeddedVideos, videoLaunchers };
     });
   }
 

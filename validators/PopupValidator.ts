@@ -267,6 +267,7 @@ export class PopupValidator {
         '[id*="modal" i]',
         '[class*="popup" i]',
         '[id*="popup" i]',
+        '[class*="mfp-wrap" i]',
         '[class*="newsletter" i]',
         '[id*="newsletter" i]',
         '[class*="klaviyo" i]',
@@ -296,9 +297,19 @@ export class PopupValidator {
           const fixedLike = ['fixed', 'sticky'].includes(style.position) || element.getAttribute('role') === 'dialog' || element.getAttribute('aria-modal') === 'true';
           const areaRatio = Number(((rect.width * rect.height) / viewportArea).toFixed(3));
           const text = textFor(element);
-          const popupLike = fixedLike ||
-            areaRatio >= 0.08 ||
-            /newsletter|subscribe|save|discount|offer|popup|modal|dialog|no thanks|email address/i.test(text);
+          const isInteractiveLeaf =
+            element.matches('a,button,input,select,textarea,[role="button"]') &&
+            element.children.length === 0 &&
+            (element.innerText || '').trim().length < 200;
+          const hasPopupSemantics =
+            element.matches('[role="dialog"],[aria-modal="true"],dialog[open]') ||
+            (fixedLike && areaRatio >= 0.03) ||
+            areaRatio >= 0.08;
+          const popupLike = hasPopupSemantics &&
+            !isInteractiveLeaf &&
+            (/newsletter|subscribe|save|discount|offer|popup|dialog|no thanks|email address/i.test(text) ||
+              fixedLike ||
+              areaRatio >= 0.08);
           if (!popupLike) return null;
           return {
             selector: selectorFor(element),

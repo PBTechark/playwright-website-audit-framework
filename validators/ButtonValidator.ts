@@ -503,7 +503,12 @@ export class ButtonValidator {
         );
       }
 
-      if (!button.visible && !button.expectedResponsiveHidden && !button.backToTop) {
+      if (
+        !button.visible &&
+        !button.expectedResponsiveHidden &&
+        !button.backToTop &&
+        button.iconState !== 'rendered'
+      ) {
         const shot = await captureIssueEvidence();
         issues.push(
           createIssue({

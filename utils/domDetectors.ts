@@ -524,8 +524,9 @@ function groupHumanVisionShiftDefects(defects: DomDefect[]): DomDefect[] {
   });
 }
 
-export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
-  return page.evaluate(async () => {
+export async function detectDomDefects(page: Page, viewportName?: string): Promise<DomDefect[]> {
+  return page.evaluate(async (auditViewportName) => {
+    const responsiveViewport = /^(?:Mobile|iPad Pro)\b/i.test(auditViewportName ?? '');
     type Defect = {
       type: string;
       selector: string;
@@ -809,17 +810,62 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
 
       if ((element.matches('section,article,div') || element.getAttribute('role') === 'region') && rect.height > 120 && intersectsViewport(rect, 240)) {
         const visibleContentSelector = 'img,svg,video,canvas,iframe,button,a,input,select,textarea';
-        const hasVisibleMediaOrControl = Array.from(element.querySelectorAll<HTMLElement>(visibleContentSelector))
-          .some((child) => {
-            const childRect = child.getBoundingClientRect();
-            const childStyle = getComputedStyle(child);
-            return childRect.width > 2 &&
-              childRect.height > 2 &&
-              childStyle.display !== 'none' &&
-              childStyle.visibility !== 'hidden' &&
-              Number(childStyle.opacity) > 0.01;
-          });
+        const visibleContentElements = Array.from(element.querySelectorAll<HTMLElement>(visibleContentSelector));
+        const isVisibleContentElement = (child: HTMLElement): boolean => {
+          const childRect = child.getBoundingClientRect();
+          const childStyle = getComputedStyle(child);
+          return childRect.width > 2 &&
+            childRect.height > 2 &&
+            childStyle.display !== 'none' &&
+            childStyle.visibility !== 'hidden' &&
+            Number(childStyle.opacity) > 0.01;
+        };
+        const hasVisibleMediaOrControl = visibleContentElements.some(isVisibleContentElement);
         const hasVisibleContent = text.length > 0 || hasVisibleMediaOrControl;
+        const responsiveContentAreaThreshold = Math.max(1600, rect.width * rect.height * 0.02);
+        const hasSubstantialResponsiveContent = text.length > 0 ||
+          visibleContentElements.some((child) => {
+            const childRect = child.getBoundingClientRect();
+            return childRect.width > 20 &&
+              childRect.height > 20 &&
+              childRect.width * childRect.height >= responsiveContentAreaThreshold &&
+              isVisibleContentElement(child);
+          });
+        const isIgnoredResponsiveOverlay = Boolean(element.closest(
+          [
+            '[data-audit-ignore-visual]',
+            '[data-audit-ignore-layout-shift]',
+            '[aria-live]',
+            '[role="alert"]',
+            '[role="status"]',
+            '[class*="cookie" i]',
+            '[id*="cookie" i]',
+            '[class*="consent" i]',
+            '[id*="consent" i]',
+            '[class*="chat" i]',
+            '[id*="chat" i]',
+            '[class*="support" i]',
+            '[class*="floating" i]',
+            '[class*="toast" i]',
+            '[id*="toast" i]',
+            '[class*="userway" i]',
+            '[id*="userway" i]',
+            '[class*="accessibility" i]',
+            '[id*="accessibility" i]'
+          ].join(',')
+        ));
+        const responsiveRegionArea = rect.width * rect.height;
+        const viewportArea = viewportWidth * viewportHeight;
+        const isExcessiveResponsiveWhitespace =
+          responsiveViewport &&
+          element.matches('section,article,div,[role="region"]') &&
+          !element.closest('header,footer,nav,[role="banner"],[role="contentinfo"],[role="navigation"]') &&
+          !['fixed', 'sticky'].includes(style.position) &&
+          !isIgnoredResponsiveOverlay &&
+          !hasSubstantialResponsiveContent &&
+          rect.width >= viewportWidth * 0.7 &&
+          rect.height >= Math.max(180, viewportHeight * 0.3) &&
+          responsiveRegionArea >= viewportArea * 0.18;
         const classAndId = `${element.id} ${element.className}`.toLowerCase();
         const hasNamedContentIntent =
           Boolean(element.getAttribute('aria-label')?.trim()) ||
@@ -843,7 +889,41 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
           Boolean(element.getAttribute('role')) ||
           element.id === 'hot-spot' ||
           element.matches('[data-context-menu], [class*="context-menu"]');
+        const alreadyReportedResponsiveWhitespace = defects.some((defect) => {
+          if (defect.type !== 'Excessive Responsive Whitespace') return false;
+          const reported = defect.details;
+          const reportedLeft = Number(reported.left);
+          const reportedTop = Number(reported.top);
+          const reportedRight = reportedLeft + Number(reported.width);
+          const reportedBottom = reportedTop + Number(reported.height);
+          return reportedLeft <= rect.left &&
+            reportedTop <= rect.top &&
+            reportedRight >= rect.right &&
+            reportedBottom >= rect.bottom;
+        });
+        if (isExcessiveResponsiveWhitespace && !alreadyReportedResponsiveWhitespace) {
+          const isHighSeverity =
+            rect.height >= viewportHeight * 0.45 ||
+            responsiveRegionArea >= viewportArea * 0.3;
+          defects.push({
+            type: 'Excessive Responsive Whitespace',
+            selector,
+            description: 'A large in-page region has no substantial visible content and consumes a significant part of this responsive viewport.',
+            severity: isHighSeverity ? 'High' : 'Medium',
+            details: {
+              left: Number(rect.left.toFixed(1)),
+              top: Number(rect.top.toFixed(1)),
+              width: Number(rect.width.toFixed(1)),
+              height: Number(rect.height.toFixed(1)),
+              viewport: auditViewportName ?? 'Mobile or iPad',
+              viewportWidth,
+              viewportHeight,
+              viewportAreaPercent: Number((responsiveRegionArea / viewportArea * 100).toFixed(1))
+            }
+          });
+        }
         if (
+          !isExcessiveResponsiveWhitespace &&
           !hasVisibleContent &&
           hasNamedContentIntent &&
           !isInteractiveContainer &&
@@ -1031,6 +1111,9 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
       if (!first.isConnected || !second.isConnected || first.contains(second) || second.contains(first)) return null;
       const sameLink = first.closest('a') && first.closest('a') === second.closest('a');
       if (sameLink) return null;
+      const headerOccludes = (element: HTMLElement): boolean =>
+        Boolean(element.closest('header,[role="banner"],nav,[role="navigation"]'));
+      if (headerOccludes(first) || headerOccludes(second)) return null;
 
       const firstRect = first.getBoundingClientRect();
       const secondRect = second.getBoundingClientRect();
@@ -1301,6 +1384,30 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
     )).slice(0, 200);
     const reportedLayoutDefects = new Set<string>();
 
+    const isInsideStructuralLandmark = (element: HTMLElement): boolean =>
+      Boolean(element.closest('header,footer,nav,[role="contentinfo"],[role="navigation"]'));
+    const normalizedClassSignature = (element: HTMLElement): string =>
+      String(element.className || '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .filter((name) => !/^(?:col-span-|row-span-|order-|basis-|grow|shrink|w-|h-|min-|max-|p[trblxy]?-|m[trblxy]?-|gap-|mt-|mb-|ml-|mr-|pt-|pb-|pl-|pr-)/i.test(name))
+        .sort()
+        .join(' ');
+    const hasSimilarDomSignature = (left: HTMLElement, right: HTMLElement): boolean => {
+      if (left.tagName !== right.tagName) return false;
+      const leftClasses = normalizedClassSignature(left).split(' ').filter(Boolean);
+      const rightClasses = normalizedClassSignature(right).split(' ').filter(Boolean);
+      if (!leftClasses.length || !rightClasses.length) return leftClasses.length === rightClasses.length;
+      const shared = leftClasses.filter((name) => rightClasses.includes(name)).length;
+      return shared / Math.max(leftClasses.length, rightClasses.length) >= 0.5;
+    };
+    const gridColumnSpan = (element: HTMLElement): string => {
+      const style = getComputedStyle(element);
+      return `${style.gridColumnStart}/${style.gridColumnEnd}`;
+    };
+    const rowContainsComparableItems = (row: LayoutItem[]): boolean =>
+      row.length >= 3 && row.every((item) => hasSimilarDomSignature(row[0].element, item.element));
+
     for (const container of layoutContainers) {
       const containerStyle = getComputedStyle(container);
       const hasLayoutIntent =
@@ -1308,6 +1415,7 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
         containerStyle.display.includes('flex') ||
         /(?:grid|cards?|tiles?|products?|features?)/i.test(container.className);
       if (!hasLayoutIntent) continue;
+      if (isInsideStructuralLandmark(container)) continue;
       const children: LayoutItem[] = Array.from(container.children)
         .filter((child): child is HTMLElement => child instanceof HTMLElement)
         .map((child) => {
@@ -1337,7 +1445,9 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
       const containerSelector = selectorFor(container);
 
       for (const row of rows) {
-        if (row.length < 3) continue;
+        if (!rowContainsComparableItems(row)) continue;
+        const spans = row.map((item) => gridColumnSpan(item.element));
+        if (new Set(spans).size > 1) continue;
         const heights = row.map((item) => item.box.height);
         const heightSpread = Math.max(...heights) - Math.min(...heights);
         const heightTolerance = Math.max(12, median(heights) * 0.15);
@@ -1504,7 +1614,7 @@ export async function detectDomDefects(page: Page): Promise<DomDefect[]> {
     const uniqueDefects = new Map<string, Defect>();
     for (const defect of defects) uniqueDefects.set(`${defect.type}|${defect.selector}|${defect.description}`, defect);
     return Array.from(uniqueDefects.values()).slice(0, 120);
-  });
+  }, viewportName);
 }
 
 /**

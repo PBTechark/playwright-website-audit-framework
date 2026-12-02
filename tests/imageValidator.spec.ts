@@ -39,7 +39,7 @@ test('reports upscaled and canvas-detected blurry images with actionable evidenc
 
   expect(upscaled).toMatchObject({
     selector: '#upscaled',
-    severity: 'High',
+    severity: 'Medium',
     expected: expect.any(String),
     actual: expect.stringContaining('effective upscale'),
     suggestedFix: expect.any(String)

@@ -19,6 +19,11 @@ test.beforeAll(async () => {
         res.end('<!doctype html><title>Not a video</title>');
         return;
       }
+      if (req.url?.startsWith('/fake-vimeo')) {
+        res.writeHead(404, { 'content-type': 'text/html' });
+        res.end('<!doctype html><p>Sorry</p><p>This video does not exist.</p>');
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/plain' });
       res.end('ok');
     });
@@ -102,4 +107,47 @@ test('reports visible player usability failures without generic technical wordin
     suggestedFix: expect.stringContaining('Enable the play control')
   });
   expect(result.issues.every((issue) => issue.category === 'Videos')).toBe(true);
+});
+
+test('consolidates embedded player failures and validates modal close', async ({ page, request }) => {
+  await page.setContent(`
+    <style>
+      .mfp-wrap { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, .8); }
+      .mfp-wrap iframe { width: 320px; height: 180px; }
+      .mfp-close { position: absolute; top: 0; right: 0; width: 44px; height: 44px; }
+    </style>
+    <div id="video-launcher" class="play" style="width:220px;height:60px">Watch this video</div>
+    <script>
+      document.getElementById('video-launcher').addEventListener('click', () => {
+        const modal = document.createElement('div');
+        modal.className = 'mfp-wrap mfp-ready';
+        modal.innerHTML = '<button class="mfp-close" type="button">×</button><iframe src="${baseUrl}/fake-vimeo?provider=vimeo.com"></iframe>';
+        document.body.append(modal);
+        modal.querySelector('button').addEventListener('click', () => modal.remove());
+      });
+    </script>
+  `);
+
+  const result = await new VideoValidator(request).validate(page, 'https://quality.test/videos', 'Desktop', 'video-test');
+  const unavailable = result.issues.find((issue) => issue.description.startsWith('Embedded Video Failed To Load'));
+
+  expect(unavailable).toMatchObject({
+    category: 'Videos',
+    severity: 'High',
+    selector: expect.any(String),
+    actual: expect.stringContaining('HTTP response: http://127.0.0.1:'),
+    suggestedFix: expect.stringContaining('Verify the provider video ID')
+  });
+  expect(unavailable?.actual).toContain('Provider player: Sorry This video does not exist.');
+  expect(result.issues).toHaveLength(1);
+  expect(result.findings.filter((finding) => finding.failureType === 'Embedded Video Failed To Load')).toHaveLength(1);
+  expect(result.findings.some((finding) => finding.failureType === 'Embedded Video Unavailable')).toBe(false);
+  expect(result.checks).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      component: 'Popup',
+      checkName: 'Popup close action dismisses overlay',
+      result: 'PASS'
+    })
+  ]));
+  await expect(page.locator('.mfp-wrap')).toHaveCount(0);
 });

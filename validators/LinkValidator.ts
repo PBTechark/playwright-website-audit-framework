@@ -46,9 +46,55 @@ export class LinkValidator {
     url: string,
     viewport: string
   ): Promise<{ issues: AuditIssue[]; findings: LinkFinding[] }> {
-    const hrefs = await page.evaluate(() =>
-      Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]')).map((anchor) => anchor.href)
-    );
+    const sourceLinks = await page.evaluate(() => {
+      const uniqueSelector = (anchor: HTMLAnchorElement): string => {
+        for (const attribute of ['id', 'data-testid', 'data-test', 'aria-label', 'title']) {
+          const value = anchor.getAttribute(attribute);
+          if (!value) continue;
+          const candidate = attribute === 'id'
+            ? `#${CSS.escape(value)}`
+            : `[${attribute}="${CSS.escape(value)}"]`;
+          if (document.querySelectorAll(candidate).length === 1) return candidate;
+        }
+        const parts: string[] = [];
+        let node: Element | null = anchor;
+        while (node && node !== document.body) {
+          const siblings = node.parentElement
+            ? Array.from(node.parentElement.children).filter((item) => item.tagName === node!.tagName)
+            : [];
+          parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${Math.max(1, siblings.indexOf(node) + 1)})`);
+          node = node.parentElement;
+          const candidate = `body > ${parts.join(' > ')}`;
+          if (node === document.body && document.querySelectorAll(candidate).length === 1) return candidate;
+        }
+        return `body > ${parts.join(' > ')}`;
+      };
+      return Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href]')).map((anchor) => {
+        const rect = anchor.getBoundingClientRect();
+        let visible = rect.width > 1 && rect.height > 1;
+        let current: HTMLElement | null = anchor;
+        while (visible && current) {
+          const style = window.getComputedStyle(current);
+          if (
+            style.display === 'none' ||
+            style.visibility === 'hidden' ||
+            style.visibility === 'collapse' ||
+            Number(style.opacity) <= 0.01 ||
+            current.getAttribute('aria-hidden') === 'true'
+          ) {
+            visible = false;
+          }
+          current = current.parentElement;
+        }
+        return {
+          href: anchor.href,
+          selector: uniqueSelector(anchor),
+          text: (anchor.innerText || anchor.textContent || anchor.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+          visible
+        };
+      });
+    });
+    const hrefs = sourceLinks.map((link) => link.href);
     const rawLogoHref = await this.findLogoHref(page);
     const logoHref = rawLogoHref ? (normalizeUrl(rawLogoHref, url) ?? rawLogoHref) : undefined;
     const links = uniqueUrls(hrefs, url)
@@ -62,23 +108,63 @@ export class LinkValidator {
     const checkedLinks = await mapWithConcurrency(links, auditConfig.apiValidationConcurrency, (link) =>
       this.checkLink(url, link, link === logoHref)
     );
-    for (const finding of checkedLinks) {
+    const verifiedLinks = await mapWithConcurrency(checkedLinks, 2, async (finding) => {
+      const matchingSources = sourceLinks.filter((link) =>
+        normalizeUrl(link.href, url) === finding.destinationUrl ||
+        link.href === finding.destinationUrl
+      );
+      const source = matchingSources.find((link) => link.visible) ?? matchingSources[0];
+      const enriched = {
+        ...finding,
+        selector: source?.selector,
+        linkText: source?.text,
+        sourceVisible: source?.visible ?? false
+      };
+      const needsBrowserVerification =
+        this.isBrowserActionLink(finding.destinationUrl) ||
+        (finding.statusCode !== undefined && finding.statusCode >= 400) ||
+        Boolean(finding.failureType);
+      if (!needsBrowserVerification) return enriched;
+      const browserResult = await this.verifyBrowserNavigation(page, finding.destinationUrl);
+      if (!browserResult) return enriched;
+      const browserFailed = browserResult.statusCode >= 400;
+      return {
+        ...enriched,
+        statusCode: browserResult.statusCode,
+        failureType: browserFailed ? `Browser navigation received HTTP ${browserResult.statusCode}.` : undefined,
+        redirectChain: browserFailed ? enriched.redirectChain : [],
+        finalUrl: browserResult.finalUrl
+      };
+    });
+    for (const finding of verifiedLinks) {
       findings.push(finding);
       if ((finding.statusCode && finding.statusCode >= 400) || finding.failureType) {
+        const shot = finding.selector && finding.sourceVisible
+          ? await evidence.captureElementDiagnostic(
+              `link-failure-${finding.destinationUrl}`,
+              finding.selector,
+              `${finding.linkText || 'Internal link'}: ${finding.destinationUrl}`
+            ).catch(() => null)
+          : null;
         issues.push(
           createIssue({
             category: 'Links',
+            targetName: this.targetName,
+            targetBaseUrl: this.baseUrl,
             url,
             viewport,
+            selector: finding.selector,
             description:
               finding.linkType === 'logo'
                 ? `Header logo link has a failure: ${finding.destinationUrl}`
                 : `Internal link has a failure: ${finding.destinationUrl}`,
-            severity: finding.statusCode && finding.statusCode >= 500 ? 'Critical' : 'High',
+            severity: 'High',
             expected: 'The link should reach an available destination.',
             actual: finding.failureType ?? `Received HTTP ${finding.statusCode}.`,
             suggestedFix: 'Update the link target, restore the destination page, or remove the broken link.',
-            details: finding
+            details: finding,
+            evidence: shot ? [shot.path] : [],
+            evidenceDetails: shot ? [shot] : []
           })
         );
       }
@@ -200,14 +286,14 @@ export class LinkValidator {
       `${crypto.createHash('sha1').update(destinationUrl).digest('hex')}.json`
     );
     const cached = readJsonFile<LinkFinding | null>(cachePath, null);
-    if (cached && (cached.statusCode === undefined || cached.statusCode < 500)) {
+    if (cached && cached.statusCode !== undefined && cached.statusCode >= 200 && cached.statusCode < 400) {
       const reused: LinkFinding = { ...cached, sourceUrl };
       if (isLogo) reused.linkType = 'logo';
       else delete reused.linkType;
       return reused;
     }
     const finding = await this.fetchLink(sourceUrl, destinationUrl, isLogo);
-    if (finding.statusCode !== undefined && finding.statusCode < 500) {
+    if (finding.statusCode !== undefined && finding.statusCode >= 200 && finding.statusCode < 400) {
       // Write then rename, so a worker reading at the same moment never sees a partial file.
       fs.writeFileSync(`${cachePath}.${process.pid}`, JSON.stringify(finding), 'utf-8');
       fs.renameSync(`${cachePath}.${process.pid}`, cachePath);
@@ -302,6 +388,36 @@ export class LinkValidator {
         finalUrl: currentUrl,
         ...(isLogo ? { linkType: 'logo' as const } : {})
       };
+    }
+  }
+
+  private isBrowserActionLink(destinationUrl: string): boolean {
+    try {
+      const url = new URL(destinationUrl);
+      const values = `${url.pathname} ${url.search}`.toLowerCase();
+      return /\/(?:print|printer|pdf)(?:\/|$)|print=(?:pdf|print)|download=|download\/|format=(?:pdf|print)/i.test(values);
+    } catch {
+      return false;
+    }
+  }
+
+  private async verifyBrowserNavigation(
+    page: Page,
+    destinationUrl: string
+  ): Promise<{ statusCode: number; finalUrl: string } | undefined> {
+    let actionPage: Page | null = null;
+    try {
+      actionPage = await page.context().newPage();
+      const response = await actionPage.goto(destinationUrl, {
+        waitUntil: 'domcontentloaded',
+        timeout: auditConfig.navigationTimeoutMs
+      }).catch(() => null);
+      if (!response) return undefined;
+      return { statusCode: response.status(), finalUrl: actionPage.url() };
+    } catch {
+      return undefined;
+    } finally {
+      await actionPage?.close().catch(() => undefined);
     }
   }
 
