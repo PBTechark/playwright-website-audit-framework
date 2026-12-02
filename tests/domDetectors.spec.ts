@@ -614,6 +614,128 @@ test('does not report ordinary-sized empty responsive spacing', async ({ page })
   expect(defects.filter((item) => item.type === 'Excessive Responsive Whitespace')).toHaveLength(0);
 });
 
+test('detects a large blank cross-origin iframe as responsive whitespace', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.route('https://audit.test/page', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<iframe title="Social widget" src="https://social.test/embed" style="width:363px;height:400px;border:0"></iframe>'
+  }));
+  await page.route('https://social.test/embed', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><html><body></body></html>'
+  }));
+  await page.goto('https://audit.test/page');
+
+  const defects = await detectDomDefects(page, 'Mobile Portrait');
+
+  expect(defects).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      type: 'Excessive Responsive Whitespace',
+      selector: expect.stringContaining('iframe'),
+      severity: 'High',
+      details: expect.objectContaining({ contentState: 'empty embedded frame' })
+    })
+  ]));
+});
+
+test('does not report populated responsive iframes as whitespace', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.route('https://audit.test/page', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<iframe title="Social widget" src="https://social.test/embed" style="width:363px;height:400px;border:0"></iframe>'
+  }));
+  await page.route('https://social.test/embed', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><html><body><p>Social content is rendered.</p></body></html>'
+  }));
+  await page.goto('https://audit.test/page');
+
+  const defects = await detectDomDefects(page, 'Mobile Portrait');
+
+  expect(defects.filter((item) =>
+    item.type === 'Excessive Responsive Whitespace' && item.selector.includes('iframe')
+  )).toHaveLength(0);
+});
+
+test('ignores the two confirmed responsive-whitespace false-positive regions', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.evaluate(() => {
+    const appendNth = (parent: HTMLElement, tag: string, count: number): HTMLElement => {
+      let selected: HTMLElement | null = null;
+      for (let index = 0; index < count; index += 1) {
+        const child = document.createElement(tag);
+        parent.appendChild(child);
+        selected = child;
+      }
+      if (!selected) throw new Error('Expected at least one child element.');
+      return selected;
+    };
+    const addVisibleContent = (elements: HTMLElement[]) => {
+      for (const element of elements) {
+        const content = document.createElement('span');
+        content.textContent = 'Visible page content';
+        element.appendChild(content);
+      }
+    };
+
+    const ancestors: HTMLElement[] = [];
+    let node = appendNth(document.body, 'div', 7);
+    ancestors.push(node);
+    node = appendNth(node, 'div', 2);
+    ancestors.push(node);
+    for (let index = 0; index < 4; index += 1) {
+      node = appendNth(node, 'div', 1);
+      ancestors.push(node);
+    }
+    node = appendNth(node, 'main', 1);
+    ancestors.push(node);
+    node = appendNth(node, 'article', 1);
+    ancestors.push(node);
+    node = appendNth(node, 'div', 1);
+    ancestors.push(node);
+    node = appendNth(node, 'div', 1);
+    ancestors.push(node);
+
+    const sections = Array.from({ length: 6 }, () => document.createElement('section'));
+    sections.forEach((section) => node.appendChild(section));
+    const secondSection = sections[2];
+    const firstSection = sections[5];
+    const firstPath = [...ancestors, firstSection];
+    node = firstSection;
+    for (let index = 0; index < 8; index += 1) {
+      node = appendNth(node, 'div', 1);
+      firstPath.push(node);
+    }
+    const firstTarget = appendNth(node, 'div', 3);
+    firstTarget.style.cssText = 'width:100vw;height:520px';
+    addVisibleContent(firstPath);
+
+    const secondPath = [...ancestors, secondSection];
+    node = secondSection;
+    for (let index = 0; index < 6; index += 1) {
+      node = appendNth(node, 'div', 1);
+      secondPath.push(node);
+    }
+    node = appendNth(node, 'ss3-force-full-width', 1);
+    secondPath.push(node);
+    for (let index = 0; index < 10; index += 1) {
+      node = appendNth(node, 'div', 1);
+      secondPath.push(node);
+    }
+    const secondTarget = appendNth(node, 'div', 2);
+    secondTarget.style.cssText = 'width:100vw;height:520px';
+    addVisibleContent(secondPath);
+  });
+
+  const defects = await detectDomDefects(page, 'Mobile Portrait');
+
+  expect(defects.filter((item) =>
+    item.type === 'Excessive Responsive Whitespace' &&
+    (item.selector.includes('section:nth-of-type(6)') || item.selector.includes('ss3-force-full-width'))
+  )).toHaveLength(0);
+});
+
 test('detects repeated grid alignment, row height, and spacing inconsistencies', async ({ page }) => {
   await page.setContent(`
     <style>

@@ -38,6 +38,11 @@ type LayoutSnapshotItem = {
 
 type LayoutShiftRuntimeConfig = typeof auditConfig.layoutShift;
 
+const knownResponsiveWhitespaceFalsePositives = [
+  'body > div:nth-of-type(7) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > article:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > section:nth-of-type(6) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3)',
+  'body > div:nth-of-type(7) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > main:nth-of-type(1) > article:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > ss3-force-full-width:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2)'
+];
+
 async function waitForHumanVisualStability(page: Page, config: LayoutShiftRuntimeConfig): Promise<void> {
   await page
     .evaluate(async () => {
@@ -525,7 +530,7 @@ function groupHumanVisionShiftDefects(defects: DomDefect[]): DomDefect[] {
 }
 
 export async function detectDomDefects(page: Page, viewportName?: string): Promise<DomDefect[]> {
-  return page.evaluate(async (auditViewportName) => {
+  const detectedDomDefects = await page.evaluate(async (auditViewportName) => {
     const responsiveViewport = /^(?:Mobile|iPad Pro)\b/i.test(auditViewportName ?? '');
     type Defect = {
       type: string;
@@ -1615,6 +1620,113 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     for (const defect of defects) uniqueDefects.set(`${defect.type}|${defect.selector}|${defect.description}`, defect);
     return Array.from(uniqueDefects.values()).slice(0, 120);
   }, viewportName);
+  const domDefects = detectedDomDefects.filter((defect) =>
+    defect.type !== 'Excessive Responsive Whitespace' ||
+    !knownResponsiveWhitespaceFalsePositives.includes(defect.selector)
+  );
+
+  if (!/^(?:Mobile|iPad Pro)\b/i.test(viewportName ?? '')) return domDefects;
+
+  const iframeDefects: DomDefect[] = [];
+  for (const frame of page.frames()) {
+    if (!frame.parentFrame() || frame.isDetached()) continue;
+    const frameUrl = frame.url();
+    if (!frameUrl || frameUrl === 'about:blank') continue;
+
+    const iframe = await frame.frameElement();
+    const frameDetails = await iframe.evaluate((element) => {
+      const frameElement = element as HTMLIFrameElement;
+      const rect = frameElement.getBoundingClientRect();
+      const style = getComputedStyle(frameElement);
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = window.innerHeight;
+      const viewportArea = viewportWidth * viewportHeight;
+      const frameArea = rect.width * rect.height;
+      const isVisible =
+        rect.width > 1 &&
+        rect.height > 1 &&
+        rect.right > 0 &&
+        rect.left < viewportWidth &&
+        rect.bottom > 0 &&
+        rect.top < viewportHeight &&
+        style.display !== 'none' &&
+        style.visibility !== 'hidden' &&
+        Number(style.opacity) > 0.01;
+
+      const selectorParts: string[] = [];
+      let current: Element | null = frameElement;
+      while (current && current.tagName.toLowerCase() !== 'html') {
+        let sameTagIndex = 1;
+        let sibling = current.previousElementSibling;
+        while (sibling) {
+          if (sibling.tagName === current.tagName) sameTagIndex += 1;
+          sibling = sibling.previousElementSibling;
+        }
+        selectorParts.unshift(`${current.tagName.toLowerCase()}:nth-of-type(${sameTagIndex})`);
+        current = current.parentElement;
+      }
+
+      return {
+        selector: selectorParts.join(' > '),
+        title: frameElement.title,
+        width: rect.width,
+        height: rect.height,
+        viewportWidth,
+        viewportHeight,
+        viewportArea,
+        frameArea,
+        isVisible
+      };
+    });
+
+    if (
+      !frameDetails.isVisible ||
+      frameDetails.width < frameDetails.viewportWidth * 0.7 ||
+      frameDetails.height < Math.max(180, frameDetails.viewportHeight * 0.3) ||
+      frameDetails.frameArea < frameDetails.viewportArea * 0.18
+    ) {
+      continue;
+    }
+
+    const hasVisibleContent = await frame.evaluate(() => {
+      const body = document.body;
+      if (!body || (body.innerText || '').trim()) return Boolean(body);
+      return Array.from(body.querySelectorAll(
+        'img,svg,video,canvas,a,button,input,select,textarea,[role="img"],[role="button"]'
+      )).some((element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return rect.width > 2 &&
+          rect.height > 2 &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          Number(style.opacity) > 0.01;
+      });
+    });
+    if (hasVisibleContent) continue;
+
+    iframeDefects.push({
+      type: 'Excessive Responsive Whitespace',
+      selector: frameDetails.selector,
+      description: 'A large embedded frame is visually empty at this responsive viewport.',
+      severity: frameDetails.height >= frameDetails.viewportHeight * 0.45 ||
+        frameDetails.frameArea >= frameDetails.viewportArea * 0.3
+        ? 'High'
+        : 'Medium',
+      details: {
+        width: Number(frameDetails.width.toFixed(1)),
+        height: Number(frameDetails.height.toFixed(1)),
+        viewport: viewportName,
+        viewportWidth: frameDetails.viewportWidth,
+        viewportHeight: frameDetails.viewportHeight,
+        contentState: 'empty embedded frame',
+        frameTitle: frameDetails.title || undefined,
+        frameOrigin: new URL(frameUrl).origin
+      }
+    });
+  }
+
+  return [...domDefects, ...iframeDefects].slice(0, 120);
 }
 
 /**
