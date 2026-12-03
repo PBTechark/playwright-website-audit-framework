@@ -27,6 +27,20 @@ test.describe('Evidence manager', () => {
     expect(await evidence.isOverlapCurrentlyBlocking('#accordion-heading', '#navigation')).toBe(false);
   });
 
+  test('does not confirm inline links whose bounding boxes overlap outside their rendered fragments', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setContent(`
+      <p style="position:relative; width:420px; margin:0;">
+        <a id="wrapped">Top<br><br>Bottom</a>
+        <a id="following" style="position:absolute; left:5px; top:18px;">Next link</a>
+      </p>
+    `);
+
+    const evidence = new EvidenceManager(page, 'https://example.com/', 'Desktop');
+
+    expect(await evidence.isOverlapCurrentlyBlocking('#wrapped', '#following')).toBe(false);
+  });
+
   test('captures highlighted element region for visual defect evidence', async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 600 });
     await page.setContent(`

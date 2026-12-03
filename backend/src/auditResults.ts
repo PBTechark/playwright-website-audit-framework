@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { ensureDir, readJsonFile, safeFileName } from '../../utils/fileSystem';
+import { issueGroupKey } from '../../utils/issueGrouping';
 import { sanitizeAuditResultForReporting } from '../../utils/reportFilters';
 import { AuditIssue, AuditResult } from '../../utils/types';
 import { auditConfig } from './config';
@@ -65,12 +66,12 @@ export function readRawResults(rawResultsDir: string, since?: Date): AuditResult
     .filter((result): result is AuditResult => Boolean(result));
 }
 
-/**
- * Same key as the dashboard's issue list and the HTML report: findings of one problem on one page
- * (one per element and viewport) count as one issue, so every count a reader sees agrees.
- */
+/** Keep summary counts aligned with issue-type grouping in the dashboard and HTML report. */
 function issueKey(issue: AuditIssue, result: AuditResult): string {
-  return [issue.severity, issue.category, issue.url || result.page.url, issue.description].join('\u0000');
+  return issueGroupKey(
+    issue,
+    issue.targetBaseUrl ?? issue.targetName ?? result.targetBaseUrl ?? result.targetName
+  );
 }
 
 function countIssues(result: AuditResult): number {

@@ -108,7 +108,7 @@ function IssuesTab({
   const [expandAll, setExpandAll] = useState<boolean | null>(null);
   // Below the desktop breakpoint the filter rail is folded away so the issues come first.
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const pages = useMemo(() => unique(groups.map((group) => group.url)).sort(), [groups]);
+  const pages = useMemo(() => unique(groups.flatMap((group) => group.urls)).sort(), [groups]);
   const viewports = results.summary.viewportsTested;
 
   const matches = (group: IssueGroup, ignore?: keyof Filters) => {
@@ -116,7 +116,7 @@ function IssuesTab({
     return (
       (ignore === 'severities' || !filters.severities.length || filters.severities.includes(group.severity)) &&
       (ignore === 'category' || !filters.category || group.category === filters.category) &&
-      (!filters.page || group.url === filters.page) &&
+      (!filters.page || group.urls.includes(filters.page)) &&
       (!filters.viewport || group.viewports.includes(filters.viewport)) &&
       (!query ||
         group.findings.some((finding) =>
@@ -268,7 +268,6 @@ function IssuesTab({
                 key={`${group.key}-${String(expandAll)}`}
                 group={group}
                 defaultOpen={expandAll ?? index === 0}
-                showPage={pages.length > 1}
                 viewport={filters.viewport}
                 auditId={results.audit.id}
                 openImage={openImage}
@@ -314,14 +313,12 @@ function RailButton({ selected, count, onClick, children }: { selected: boolean;
 function IssueRow({
   group,
   defaultOpen,
-  showPage,
   viewport,
   auditId,
   openImage
 }: {
   group: IssueGroup;
   defaultOpen: boolean;
-  showPage: boolean;
   /** Active viewport filter; when set, only that viewport's screenshots are shown. */
   viewport: string;
   auditId: string;
@@ -329,6 +326,8 @@ function IssueRow({
 }) {
   const first = group.findings[0];
   const selectors = unique(group.findings.map((finding) => finding.selector).filter((value): value is string => Boolean(value)));
+  const descriptions = unique(group.findings.map((finding) => finding.description));
+  const visiblePages = group.urls.slice(0, 3);
   // Several findings in one viewport often share a screenshot (the full page). Each is listed once:
   // duplicate React keys would also leave stale thumbnails behind when the viewport filter changes.
   const evidence = unique(
@@ -355,8 +354,7 @@ function IssueRow({
             </span>
             <span className="block font-semibold text-ink">{group.title}</span>
             <span className="mt-0.5 block text-sm text-ink-3">
-              {group.category} issue in {where}
-              {showPage && <> on {pagePath(group.url)}</>}
+              {group.category} issue across {plural(group.componentCount, 'component')} on {plural(group.urls.length, 'page')} in {where}
             </span>
           </span>
           <span className="mt-1 text-ink-3 transition-transform group-open:rotate-180" aria-hidden>
@@ -366,6 +364,18 @@ function IssueRow({
 
         <div className="space-y-5 px-5 pb-6 sm:pl-[8.5rem]">
           {group.summary && <p className="max-w-[72ch] text-ink-2">{group.summary}</p>}
+
+          {descriptions.length > 1 && (
+            <div>
+              <div className="caption mb-1">Reported instances ({descriptions.length})</div>
+              <ul className="list-inside list-disc space-y-1 text-sm text-ink-2">
+                {descriptions.slice(0, 5).map((description) => (
+                  <li key={description}>{description}</li>
+                ))}
+              </ul>
+              {descriptions.length > 5 && <p className="hint">{descriptions.length - 5} more details are in the downloadable report.</p>}
+            </div>
+          )}
 
           <div className="rounded-control border-l-4 border-accent-strong bg-accent-soft px-4 py-3">
             <div className="text-sm font-semibold text-accent-ink">How to fix</div>
@@ -415,11 +425,17 @@ function IssueRow({
 
           <dl className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
             <div className="min-w-0">
-              <dt className="caption inline">Page: </dt>
+              <dt className="caption inline">{group.urls.length === 1 ? 'Page: ' : `Pages (${group.urls.length}): `}</dt>
               <dd className="inline">
-                <a href={safeHref(group.url)} target="_blank" rel="noreferrer noopener" className="link break-all font-normal">
-                  {shortUrl(group.url)}
-                </a>
+                {visiblePages.map((url, index) => (
+                  <span key={url}>
+                    {index > 0 && ', '}
+                    <a href={safeHref(url)} target="_blank" rel="noreferrer noopener" className="link break-all font-normal">
+                      {shortUrl(url)}
+                    </a>
+                  </span>
+                ))}
+                {group.urls.length > visiblePages.length && <span className="hint">, and {group.urls.length - visiblePages.length} more in the downloadable report</span>}
               </dd>
             </div>
             <div>

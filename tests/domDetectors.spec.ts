@@ -24,9 +24,7 @@ test('detects human-visible server-rendered position changes between loads', asy
 
   const defects = await detectReloadShiftDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: 'Content Shift' })
-  ]));
+  expect(defects).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'Content Shift' })]));
   expect(defects.find((item) => item.type === 'Content Shift')?.details).toMatchObject({
     assertion: 'human-visible reload position stability',
     decision: 'CRITICAL',
@@ -70,15 +68,17 @@ test('strict mode preserves legacy reload sensitivity', async ({ page }) => {
 
     const defects = await detectReloadShiftDefects(page);
 
-    expect(defects).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        type: 'Content Shift',
-        details: expect.objectContaining({
-          assertion: 'reload position stability',
-          layoutShiftMode: 'strict'
+    expect(defects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'Content Shift',
+          details: expect.objectContaining({
+            assertion: 'reload position stability',
+            layoutShiftMode: 'strict'
+          })
         })
-      })
-    ]));
+      ])
+    );
   } finally {
     auditConfig.layoutShift.mode = originalMode;
   }
@@ -103,26 +103,30 @@ test('reports persistent human-visible in-load movement with importance evidence
 
     const defects = await detectShiftDefects(page);
 
-    expect(defects).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        type: 'Layout Shift',
-        selector: '#hero',
-        severity: 'Critical',
-        details: expect.objectContaining({
-          assertion: 'human-visible post-load layout stability',
-          importanceCategory: 'hero',
-          pixelMovement: 50,
-          decision: 'CRITICAL'
+    expect(defects).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'Layout Shift',
+          selector: '#hero',
+          severity: 'Critical',
+          details: expect.objectContaining({
+            assertion: 'human-visible post-load layout stability',
+            importanceCategory: 'hero',
+            pixelMovement: 50,
+            decision: 'CRITICAL'
+          })
         })
-      })
-    ]));
+      ])
+    );
   } finally {
     auditConfig.layoutShift.stabilityWindowMs = originalStabilityWindow;
     auditConfig.layoutShift.persistenceMs = originalPersistence;
   }
 });
 
-test('detects and identifies the control and image when a corner image obstructs a control', async ({ page }) => {
+test('detects and identifies the control and image when a corner image obstructs a control', async ({
+  page
+}) => {
   await page.setContent(`
     <style>
       select { position:absolute; top:90px; left:50%; transform:translateX(-50%); width:calc(100% - 54px); max-width:970px; height:21px; }
@@ -143,17 +147,19 @@ test('detects and identifies the control and image when a corner image obstructs
   });
   expect(await page.locator(overlap?.selector ?? '').count()).toBe(1);
   expect(await page.locator(String(overlap?.details.occludingSelector)).count()).toBe(1);
-  expect(portrait).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Element Overlap',
-      selector: expect.stringContaining('#dropdown'),
-      details: expect.objectContaining({
-        occludedSelector: '#dropdown',
-        criticalEdgeBlocked: true,
-        persistenceSamples: 3
+  expect(portrait).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Element Overlap',
+        selector: expect.stringContaining('#dropdown'),
+        details: expect.objectContaining({
+          occludedSelector: '#dropdown',
+          criticalEdgeBlocked: true,
+          persistenceSamples: 3
+        })
       })
-    })
-  ]));
+    ])
+  );
 
   await page.setViewportSize({ width: 1366, height: 1024 });
   const landscape = await detectDomDefects(page);
@@ -170,6 +176,74 @@ test('ignores a small edge overlap that does not block the control center', asyn
     <a id="occluder" href="/menu">Menu entry</a>
     <a id="target" href="/article">Article link</a>
   `);
+
+  const defects = await detectDomDefects(page);
+
+  expect(defects.filter((item) => item.type === 'Element Overlap')).toHaveLength(0);
+});
+
+test('reports a fixed accessibility iframe blocking a substantial part of a header CTA', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setContent(`
+    <style>
+      body { margin:0; }
+      header { position:relative; height:80px; }
+      #free-trial { position:absolute; right:20px; top:10px; width:160px; height:54px; }
+      #accessibility-widget { position:fixed; right:8px; top:5px; width:80px; height:64px; border:0; z-index:1000; }
+    </style>
+    <header><button id="free-trial">Free Trial</button></header>
+    <iframe id="accessibility-widget" title="Accessibility options" srcdoc="<html><body></body></html>"></iframe>
+  `);
+
+  const defects = await detectDomDefects(page);
+  const overlap = defects.find((item) => item.type === 'Element Overlap');
+
+  expect(overlap).toMatchObject({
+    selector: '#free-trial',
+    details: {
+      occludedSelector: '#free-trial',
+      occludingSelector: '#accessibility-widget',
+      centerBlocked: false
+    }
+  });
+  expect(Number(overlap?.details.occludedCoverage)).toBeGreaterThanOrEqual(0.25);
+});
+
+test('does not report adjacent inline links as overlapping when their bounding boxes span multiple lines', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setContent(`
+    <p style="position:relative; width:420px; margin:0;">
+      <a id="wrapped">Top<br><br>Bottom</a>
+      <a id="following" style="position:absolute; left:5px; top:18px;">Next link</a>
+    </p>
+  `);
+
+  const inlineGeometry = await page.evaluate(() => {
+    const wrapped = document.querySelector('#wrapped')!;
+    const following = document.querySelector('#following')!;
+    const wrappedBox = wrapped.getBoundingClientRect();
+    const followingBox = following.getBoundingClientRect();
+    const fragmentIntersections = Array.from(wrapped.getClientRects()).some((wrappedFragment) =>
+      Array.from(following.getClientRects()).some(
+        (followingFragment) =>
+          wrappedFragment.right > followingFragment.left &&
+          wrappedFragment.left < followingFragment.right &&
+          wrappedFragment.bottom > followingFragment.top &&
+          wrappedFragment.top < followingFragment.bottom
+      )
+    );
+    return {
+      boxesOverlap:
+        wrappedBox.right > followingBox.left &&
+        wrappedBox.left < followingBox.right &&
+        wrappedBox.bottom > followingBox.top &&
+        wrappedBox.top < followingBox.bottom,
+      fragmentIntersections
+    };
+  });
+  expect(inlineGeometry).toEqual({ boxesOverlap: true, fragmentIntersections: false });
 
   const defects = await detectDomDefects(page);
 
@@ -277,17 +351,19 @@ test('reports a named empty content card that would look broken to a manual test
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Empty Container',
-      selector: '#feature-card',
-      severity: 'Medium',
-      details: expect.objectContaining({
-        width: 422,
-        height: 222
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Empty Container',
+        selector: '#feature-card',
+        severity: 'Medium',
+        details: expect.objectContaining({
+          width: 422,
+          height: 222
+        })
       })
-    })
-  ]));
+    ])
+  );
 });
 
 test('reports large blank whitespace after the footer', async ({ page }) => {
@@ -304,19 +380,23 @@ test('reports large blank whitespace after the footer', async ({ page }) => {
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Excessive Page-End Whitespace',
-      selector: 'body > footer:nth-of-type(1)',
-      severity: 'High',
-      details: expect.objectContaining({
-        trailingWhitespace: 560
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Excessive Page-End Whitespace',
+        selector: 'body > footer:nth-of-type(1)',
+        severity: 'High',
+        details: expect.objectContaining({
+          trailingWhitespace: 560
+        })
       })
-    })
-  ]));
+    ])
+  );
 });
 
-test('does not report a fixed control overlapping empty footer background as an obstruction', async ({ page }) => {
+test('does not report a fixed control overlapping empty footer background as an obstruction', async ({
+  page
+}) => {
   await page.setViewportSize({ width: 393, height: 852 });
   await page.setContent(`
     <style>
@@ -349,13 +429,15 @@ test('reports a fixed control when hit testing proves it covers footer text', as
   `);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const defects = await detectDomDefects(page);
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Footer Obstruction',
-      selector: '#floating',
-      details: expect.objectContaining({ hitTested: true, hidesFooterContent: true })
-    })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Footer Obstruction',
+        selector: '#floating',
+        details: expect.objectContaining({ hitTested: true, hidesFooterContent: true })
+      })
+    ])
+  );
 });
 
 test('does not report a normal sticky header as footer obstruction', async ({ page }) => {
@@ -378,7 +460,9 @@ test('does not report a normal sticky header as footer obstruction', async ({ pa
   expect(defects.filter((item) => item.type === 'Footer Obstruction')).toHaveLength(0);
 });
 
-test('does not report fixed header links against a contentinfo wrapper that includes pre-footer content', async ({ page }) => {
+test('does not report fixed header links against a contentinfo wrapper that includes pre-footer content', async ({
+  page
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.setContent(`
     <style>
@@ -423,12 +507,14 @@ test('reports an independent fixed control that overlaps footer content', async 
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Footer Obstruction',
-      selector: '#floating-control'
-    })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Footer Obstruction',
+        selector: '#floating-control'
+      })
+    ])
+  );
 });
 
 test('reports only partially visible content that is actually cut off', async ({ page }) => {
@@ -443,9 +529,9 @@ test('reports only partially visible content that is actually cut off', async ({
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: 'Off-screen Content', selector: '#cta' })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([expect.objectContaining({ type: 'Off-screen Content', selector: '#cta' })])
+  );
 });
 
 test('does not report DOM overflow when users cannot horizontally scroll', async ({ page }) => {
@@ -465,7 +551,9 @@ test('does not report DOM overflow when users cannot horizontally scroll', async
   expect(defects.filter((item) => item.type === 'Off-screen Content')).toHaveLength(0);
 });
 
-test('does not report page horizontal scroll for content overflow contained within the viewport', async ({ page }) => {
+test('does not report page horizontal scroll for content overflow contained within the viewport', async ({
+  page
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.setContent(`
     <style>
@@ -491,7 +579,9 @@ test('does not report page horizontal scroll for content overflow contained with
   expect(defects.filter((item) => item.type === 'Horizontal Scroll')).toHaveLength(0);
 });
 
-test('reports horizontal scroll only when visible content creates a user-scrollable defect', async ({ page }) => {
+test('reports horizontal scroll only when visible content creates a user-scrollable defect', async ({
+  page
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.setContent(`
     <style>
@@ -503,9 +593,11 @@ test('reports horizontal scroll only when visible content creates a user-scrolla
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: 'Horizontal Scroll', selector: '#wide-content' })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'Horizontal Scroll', selector: '#wide-content' })
+    ])
+  );
 });
 
 test('ignores floating back-to-top utilities near the viewport edge', async ({ page }) => {
@@ -539,12 +631,14 @@ test('detects visible icon and text alignment issues', async ({ page }) => {
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Icon/Text Alignment',
-      selector: '#contact-row'
-    })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Icon/Text Alignment',
+        selector: '#contact-row'
+      })
+    ])
+  );
 });
 
 test('does not report aligned icon and text rows', async ({ page }) => {
@@ -575,25 +669,29 @@ test('reports excessive empty regions as high severity on mobile and iPad only',
   `);
 
   const mobileDefects = await detectDomDefects(page, 'Mobile Portrait');
-  expect(mobileDefects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Excessive Responsive Whitespace',
-      selector: '#blank-carousel',
-      severity: 'High',
-      details: expect.objectContaining({ viewport: 'Mobile Portrait', height: 520 })
-    })
-  ]));
+  expect(mobileDefects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Excessive Responsive Whitespace',
+        selector: '#blank-carousel',
+        severity: 'High',
+        details: expect.objectContaining({ viewport: 'Mobile Portrait', height: 520 })
+      })
+    ])
+  );
 
   await page.setViewportSize({ width: 1024, height: 1366 });
   const iPadDefects = await detectDomDefects(page, 'iPad Pro Portrait');
-  expect(iPadDefects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Excessive Responsive Whitespace',
-      selector: '#blank-carousel',
-      severity: 'High',
-      details: expect.objectContaining({ viewport: 'iPad Pro Portrait' })
-    })
-  ]));
+  expect(iPadDefects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Excessive Responsive Whitespace',
+        selector: '#blank-carousel',
+        severity: 'High',
+        details: expect.objectContaining({ viewport: 'iPad Pro Portrait' })
+      })
+    ])
+  );
 
   const desktopDefects = await detectDomDefects(page, 'Desktop Full HD');
   expect(desktopDefects.filter((item) => item.type === 'Excessive Responsive Whitespace')).toHaveLength(0);
@@ -616,45 +714,57 @@ test('does not report ordinary-sized empty responsive spacing', async ({ page })
 
 test('detects a large blank cross-origin iframe as responsive whitespace', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
-  await page.route('https://audit.test/page', (route) => route.fulfill({
-    contentType: 'text/html',
-    body: '<iframe title="Social widget" src="https://social.test/embed" style="width:363px;height:400px;border:0"></iframe>'
-  }));
-  await page.route('https://social.test/embed', (route) => route.fulfill({
-    contentType: 'text/html',
-    body: '<!doctype html><html><body></body></html>'
-  }));
+  await page.route('https://audit.test/page', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<iframe title="Social widget" src="https://social.test/embed" style="width:363px;height:400px;border:0"></iframe>'
+    })
+  );
+  await page.route('https://social.test/embed', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html><body></body></html>'
+    })
+  );
   await page.goto('https://audit.test/page');
 
   const defects = await detectDomDefects(page, 'Mobile Portrait');
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Excessive Responsive Whitespace',
-      selector: expect.stringContaining('iframe'),
-      severity: 'High',
-      details: expect.objectContaining({ contentState: 'empty embedded frame' })
-    })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Excessive Responsive Whitespace',
+        selector: expect.stringContaining('iframe'),
+        severity: 'High',
+        details: expect.objectContaining({ contentState: 'empty embedded frame' })
+      })
+    ])
+  );
 });
 
 test('does not report populated responsive iframes as whitespace', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 852 });
-  await page.route('https://audit.test/page', (route) => route.fulfill({
-    contentType: 'text/html',
-    body: '<iframe title="Social widget" src="https://social.test/embed" style="width:363px;height:400px;border:0"></iframe>'
-  }));
-  await page.route('https://social.test/embed', (route) => route.fulfill({
-    contentType: 'text/html',
-    body: '<!doctype html><html><body><p>Social content is rendered.</p></body></html>'
-  }));
+  await page.route('https://audit.test/page', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<iframe title="Social widget" src="https://social.test/embed" style="width:363px;height:400px;border:0"></iframe>'
+    })
+  );
+  await page.route('https://social.test/embed', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html><body><p>Social content is rendered.</p></body></html>'
+    })
+  );
   await page.goto('https://audit.test/page');
 
   const defects = await detectDomDefects(page, 'Mobile Portrait');
 
-  expect(defects.filter((item) =>
-    item.type === 'Excessive Responsive Whitespace' && item.selector.includes('iframe')
-  )).toHaveLength(0);
+  expect(
+    defects.filter(
+      (item) => item.type === 'Excessive Responsive Whitespace' && item.selector.includes('iframe')
+    )
+  ).toHaveLength(0);
 });
 
 test('ignores the two confirmed responsive-whitespace false-positive regions', async ({ page }) => {
@@ -730,10 +840,13 @@ test('ignores the two confirmed responsive-whitespace false-positive regions', a
 
   const defects = await detectDomDefects(page, 'Mobile Portrait');
 
-  expect(defects.filter((item) =>
-    item.type === 'Excessive Responsive Whitespace' &&
-    (item.selector.includes('section:nth-of-type(6)') || item.selector.includes('ss3-force-full-width'))
-  )).toHaveLength(0);
+  expect(
+    defects.filter(
+      (item) =>
+        item.type === 'Excessive Responsive Whitespace' &&
+        (item.selector.includes('section:nth-of-type(6)') || item.selector.includes('ss3-force-full-width'))
+    )
+  ).toHaveLength(0);
 });
 
 test('detects repeated grid alignment, row height, and spacing inconsistencies', async ({ page }) => {
@@ -756,11 +869,13 @@ test('detects repeated grid alignment, row height, and spacing inconsistencies',
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: 'Grid/Card Alignment', selector: '#cards' }),
-    expect.objectContaining({ type: 'Repeated Row Height Mismatch', selector: '#cards' }),
-    expect.objectContaining({ type: 'Spacing Inconsistency', selector: '#cards' })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'Grid/Card Alignment', selector: '#cards' }),
+      expect.objectContaining({ type: 'Repeated Row Height Mismatch', selector: '#cards' }),
+      expect.objectContaining({ type: 'Spacing Inconsistency', selector: '#cards' })
+    ])
+  );
 });
 
 test('ignores asymmetric structural footer rows containing link sections and a form', async ({ page }) => {
@@ -787,7 +902,9 @@ test('ignores asymmetric structural footer rows containing link sections and a f
   expect(defects.filter((item) => item.type === 'Repeated Row Height Mismatch')).toHaveLength(0);
 });
 
-test('ignores repeated-height comparisons for structurally different siblings outside landmarks', async ({ page }) => {
+test('ignores repeated-height comparisons for structurally different siblings outside landmarks', async ({
+  page
+}) => {
   await page.setContent(`
     <style>.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; } .item { background:#eee; }</style>
     <main><div id="mixed" class="grid">
@@ -819,10 +936,14 @@ test('preserves repeated card height checks and skips asymmetric grid-column spa
     </main>
   `);
   const defects = await detectDomDefects(page);
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({ type: 'Repeated Row Height Mismatch', selector: '#cards' })
-  ]));
-  expect(defects.some((item) => item.type === 'Repeated Row Height Mismatch' && item.selector === '#spans')).toBe(false);
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'Repeated Row Height Mismatch', selector: '#cards' })
+    ])
+  );
+  expect(
+    defects.some((item) => item.type === 'Repeated Row Height Mismatch' && item.selector === '#spans')
+  ).toBe(false);
 });
 
 test('detects a misaligned horizontal form label and input pair', async ({ page }) => {
@@ -837,13 +958,15 @@ test('detects a misaligned horizontal form label and input pair', async ({ page 
 
   const defects = await detectDomDefects(page);
 
-  expect(defects).toEqual(expect.arrayContaining([
-    expect.objectContaining({
-      type: 'Form Label/Input Alignment',
-      selector: '#name',
-      details: expect.objectContaining({ orientation: 'horizontal' })
-    })
-  ]));
+  expect(defects).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'Form Label/Input Alignment',
+        selector: '#name',
+        details: expect.objectContaining({ orientation: 'horizontal' })
+      })
+    ])
+  );
 });
 
 test('detects shared-row alignment drift between filter controls and search actions', async ({ page }) => {

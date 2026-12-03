@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { auditConfig } from '../config/auditConfig';
 import { ensureDir, listJsonFiles, readJsonFile, safeFileName, writeJsonFile } from '../utils/fileSystem';
+import { issueGroupKey } from '../utils/issueGrouping';
 import { sanitizeAuditResultForReporting } from '../utils/reportFilters';
 import { AuditIssue, AuditResult } from '../utils/types';
 import { isBlockingSeverity, qualityGateLabel } from '../utils/severityGate';
@@ -312,7 +313,7 @@ export class HtmlReportGenerator {
     }, 100);
     const healthScore = Math.max(0, Math.min(100, weighted));
     const status = healthScore >= 90 ? 'Excellent' : healthScore >= 75 ? 'Healthy' : healthScore >= 50 ? 'Warning' : 'Needs Attention';
-    // Link failures are grouped by destination; other findings remain scoped to their source page.
+    // Findings are grouped by issue type; distinct broken internal destinations remain separate.
     const bugGroups = groups.filter((group) => group[0].severity !== 'Suggestion');
     const count = (severity: AuditIssue['severity']) => bugGroups.filter((group) => group[0].severity === severity).length;
     return {
@@ -781,28 +782,12 @@ export class HtmlReportGenerator {
     fs.writeFileSync(path.join(outputDir, fileName), html, 'utf-8');
   }
 
-  /** Repeated internal-link failures are combined by destination; other findings stay page-scoped. */
+  /** Group findings by issue type while keeping failures to different internal destinations separate. */
   private groupIssues(issues: AuditIssue[]): AuditIssue[][] {
     const groups = new Map<string, AuditIssue[]>();
     for (const issue of issues) {
-      const selector = issue.selector ?? '';
-      const canonicalQualityIssue =
-        /Distorted Image|Upscaled Image|Unrecognized Image Payload|Broken Image Rendering|Missing Image Source|Image HTTP|Image rendering/i.test(issue.description);
-      const internalLinkFailure = issue.category === 'Links' &&
-        issue.description.startsWith('Internal link has a failure:');
-      const details = issue.details && typeof issue.details === 'object' && !Array.isArray(issue.details)
-        ? issue.details as { destinationUrl?: unknown }
-        : undefined;
-      const destinationUrl = typeof details?.destinationUrl === 'string'
-        ? details.destinationUrl
-        : internalLinkFailure
-          ? issue.description.slice('Internal link has a failure:'.length).trim()
-          : '';
-      const key = canonicalQualityIssue
-        ? ['image-quality', issue.url, issue.viewport, selector].join('\u0000')
-        : internalLinkFailure
-          ? ['internal-link-failure', issue.targetBaseUrl ?? issue.targetName ?? '', destinationUrl].join('\u0000')
-          : [issue.severity, issue.category, issue.url, issue.description].join('\u0000');
+      const targetScope = issue.targetBaseUrl ?? issue.targetName ?? '';
+      const key = issueGroupKey(issue, targetScope);
       groups.set(key, [...(groups.get(key) ?? []), issue]);
     }
     const severityOrder = ['Critical', 'High', 'Medium', 'Low', 'Suggestion'];
@@ -822,16 +807,14 @@ export class HtmlReportGenerator {
     const viewports = Array.from(new Set(group.map((issue) => issue.viewport)));
     const pageUrls = Array.from(new Set(group.map((issue) => issue.url)));
     const selectors = Array.from(new Set(group.map((issue) => issue.selector).filter((value): value is string => Boolean(value))));
+    const componentCount = new Set(group.map((issue) => `${issue.url}\u0000${issue.selector ?? issue.description}`)).size;
     const sourcePages = pageUrls
       .map((url) => `<div><a href="${this.escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${this.escape(url)}</a> <button type="button" class="copy-button" data-copy-text="${this.escapeAttr(url)}">Copy</button> <button type="button" class="link-button" data-filter-page="${this.escapeAttr(url)}">Only this page</button></div>`)
       .join('');
     const { title, summary } = this.splitTitle(first.description);
     const expected = first.expected ?? `No ${first.category.toLowerCase()} defect should be present.`;
     const actual = this.splitMeasuredDetails(first.actual ?? first.description);
-    const where = viewports.length <= 2 ? viewports.join(' and ') : `${viewports.length} viewports`;
-    const scope = pageUrls.length > 1
-      ? `across ${pageUrls.length} source pages and ${viewports.length} viewport${viewports.length === 1 ? '' : 's'}`
-      : `in ${where}`;
+    const scope = `across ${componentCount} component${componentCount === 1 ? '' : 's'}, ${pageUrls.length} source page${pageUrls.length === 1 ? '' : 's'} and ${viewports.length} viewport${viewports.length === 1 ? '' : 's'}`;
     const severityClass = first.severity.toLowerCase();
     const search = group
       .map((issue) => `${issue.category} ${issue.severity} ${issue.url} ${issue.viewport} ${issue.description} ${issue.selector ?? ''} ${issue.id}`)
@@ -883,6 +866,13 @@ export class HtmlReportGenerator {
         (issue) => `<tr><td><code>${this.escape(issue.id)}</code></td><td>${this.escape(issue.viewport)}</td><td>${this.escape(issue.browser ?? 'Chromium')}</td><td>${this.escape(issue.device ?? issue.viewport)}</td><td>${this.escape(issue.resolution?.label ?? 'Not recorded')}</td><td>${this.escape(issue.timestamp ?? 'Not recorded')}</td></tr>`
       )
       .join('');
+    const instanceDescriptions = Array.from(new Set(group.map((issue) => issue.description)));
+    const instanceDetails = instanceDescriptions.length > 1
+      ? `<div class="block"><h4>Reported instances (${instanceDescriptions.length})</h4><ul>${instanceDescriptions
+        .slice(0, 10)
+        .map((description) => `<li>${this.escape(description)}</li>`)
+        .join('')}${instanceDescriptions.length > 10 ? `<li>${instanceDescriptions.length - 10} more instances are listed in the JSON report.</li>` : ''}</ul></div>`
+      : '';
     const technical = group
       .filter((issue) => issue.details)
       .map((issue) => `<h5>${this.escape(issue.viewport)}</h5><pre>${this.escape(JSON.stringify(issue.details, null, 2))}</pre>`)
@@ -906,6 +896,7 @@ export class HtmlReportGenerator {
             <div><dt>Actual</dt><dd>${this.escape(actual.text)}</dd></div>
           </dl>
           ${actual.details ? `<div class="block"><h4>Measured details</h4><pre>${this.escape(actual.details)}</pre></div>` : ''}
+          ${instanceDetails}
           <div class="block">
             <h4>${selectors.length > 1 ? `Selectors (${selectors.length})` : 'Selector'}</h4>
             ${(selectors.length ? selectors : ['page'])
@@ -1071,7 +1062,7 @@ export class HtmlReportGenerator {
           issue.targetName ?? '',
           uniqueValues(group.map((item) => item.url)),
           issue.category,
-          issue.description,
+          uniqueValues(group.map((item) => item.description)),
           issue.severity,
           uniqueValues(group.map((item) => item.viewport)),
           issue.browser ?? 'Chromium',
@@ -1087,17 +1078,33 @@ export class HtmlReportGenerator {
         ];
       })
     ];
-    const pageMap = new Map<string, { target: string; count: number; suggestions: number; highest: string; viewports: Set<string> }>();
+    const pageMap = new Map<string, {
+      target: string;
+      issueKeys: Set<string>;
+      suggestionKeys: Set<string>;
+      highest: string;
+      viewports: Set<string>;
+    }>();
     for (const result of results) {
-      const page = pageMap.get(result.page.url) ?? { target: result.targetName, count: 0, suggestions: 0, highest: 'Pass', viewports: new Set<string>() };
+      const page = pageMap.get(result.page.url) ?? {
+        target: result.targetName,
+        issueKeys: new Set<string>(),
+        suggestionKeys: new Set<string>(),
+        highest: 'Pass',
+        viewports: new Set<string>()
+      };
       page.viewports.add(result.viewport);
       for (const issue of result.issues) {
+        const key = issueGroupKey(
+          issue,
+          issue.targetBaseUrl ?? issue.targetName ?? result.targetBaseUrl ?? result.targetName
+        );
         if (issue.severity === 'Suggestion') {
-          page.suggestions += 1;
+          page.suggestionKeys.add(key);
           if (page.highest === 'Pass') page.highest = 'Suggestion';
           continue;
         }
-        page.count += 1;
+        page.issueKeys.add(key);
         if (page.highest === 'Pass' || page.highest === 'Suggestion' ||
           this.severityRank(issue.severity) < this.severityRank(page.highest as AuditIssue['severity'])) {
           page.highest = issue.severity;
@@ -1105,7 +1112,17 @@ export class HtmlReportGenerator {
       }
       pageMap.set(result.page.url, page);
     }
-    const pageRows = [['Target', 'Page URL', 'Issues', 'Suggestions', 'Highest Severity', 'Viewports'], ...Array.from(pageMap.entries()).map(([url, page]) => [page.target, url, page.count, page.suggestions, page.highest, Array.from(page.viewports).join(', ')])];
+    const pageRows = [
+      ['Target', 'Page URL', 'Issues', 'Suggestions', 'Highest Severity', 'Viewports'],
+      ...Array.from(pageMap.entries()).map(([url, page]) => [
+        page.target,
+        url,
+        page.issueKeys.size,
+        page.suggestionKeys.size,
+        page.highest,
+        Array.from(page.viewports).join(', ')
+      ])
+    ];
     const evidenceRows = [['Issue ID', 'Page URL', 'Evidence Path', 'Type'], ...issues.flatMap((issue) => (issue.evidence ?? []).map((evidence) => [issue.id, issue.url, evidence, evidence.includes('defect-') ? 'Annotated or defect evidence' : 'Page evidence']))];
     const assertionRows = [['Component', 'Check', 'Result', 'Severity', 'Page URL', 'Viewport', 'Expected', 'Actual', 'Comment', 'Recommendation'], ...results.flatMap((result) => (result.checks ?? []).map((check) => [check.component, check.checkName, check.result, check.severity, check.url, check.viewport, check.expected, check.actual, check.comment, check.recommendation ?? '']))];
     const summaryRows = [['Metric', 'Value'], ...Object.entries(summary), ['Run ID', runId], ['Generated', new Date().toISOString()]];

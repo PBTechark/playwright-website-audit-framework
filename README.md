@@ -175,12 +175,14 @@ its Issues and **Pages and screenshots** tabs, which share one viewport filter. 
 backend (`GET /api/audits/:id/report.pdf`); when a report file is opened directly from disk, the
 button opens the browser's print dialog, where it can be saved as a PDF.
 
-Repeated failed internal links to the same destination are consolidated into one finding per target,
-across source pages and viewports. The finding retains every affected source page, selector, viewport,
-and relevant evidence, and remains available when filtering by any of those pages. HTTP failures are
-rechecked through browser navigation before they are reported, so browser-accessible destinations
-aren't flagged from a request-only failure. Confirmed broken internal links are High severity; the
-report doesn't attach a misleading screenshot when the source link is hidden in a collapsed menu.
+Findings with the same severity, category, and issue type are consolidated into one issue per target,
+across components, source pages, and viewports. The grouped issue retains affected selectors, pages,
+viewports, individual finding details, and relevant evidence, and remains available when filtering by
+any affected page. Destination-specific link failures remain separate for each destination. HTTP
+failures are rechecked through browser navigation before they are reported, so browser-accessible
+destinations aren't flagged from a request-only failure. Confirmed broken internal links are High
+severity; the report doesn't attach a misleading screenshot when the source link is hidden in a
+collapsed menu.
 
 Visual issue evidence includes an annotated defect-region derivative and, when available, the
 unmodified original capture. Use the `View annotated` action to locate the defect quickly and
@@ -269,7 +271,7 @@ Mobile and iPad visual audits also flag large, mostly empty in-page regions as e
 
 ### Video validation
 
-Native video players and embedded YouTube/Vimeo iframes are validated as user-facing media components. When no player is present initially, the framework may activate one visible, explicitly labeled video launcher (for example, “Watch this video”), then inspect the resulting player for provider error messages and validate a detected modal's close control. For each embedded player, overlapping load, provider, and browser-security failures are consolidated into one finding with the individual causes retained in its details. The framework reports realistic playback defects such as missing sources, HTTP failures, incorrect MIME types, unavailable provider videos, unsupported codecs, hidden or clipped players, disabled or unresponsive play controls, blocked autoplay without a manual fallback, stuck loading indicators, black frames, frozen frames, stalled playback, stuck poster overlays, CORS playback failures, and blocked embedded players. Video findings are written to the main website report and `video-report.html` with selector, expected and actual behavior, severity, recommendation, technical details, and available screenshot evidence.
+Native video players and identified embeds—including YouTube, Vimeo, Wistia, Dailymotion, Loom, Vidyard, Brightcove, JW Player, and Twitch—are validated as user-facing media components. When no player is present initially, the framework may activate a visible, explicitly identified video launcher, including an icon-only control near a “Watch/Play video” heading. Linked images with ordinary labels (such as company logos) are not treated as video controls solely because broader page copy mentions video. Activated launchers are checked for a resulting player; embedded provider error messages such as “Video unavailable” produce a High-severity finding. Detected modal close controls are also validated. For each embedded player, overlapping load, provider, and browser-security failures are consolidated into one finding with the individual causes retained in its details. The framework reports realistic playback defects such as missing sources, HTTP failures, incorrect MIME types, unavailable provider videos, unsupported codecs, hidden or clipped players, disabled or unresponsive play controls, blocked autoplay without a manual fallback, stuck loading indicators, black frames, frozen frames, stalled playback, stuck poster overlays, CORS playback failures, and blocked embedded players. Video findings are written to the main website report and `video-report.html` with selector, expected and actual behavior, severity, recommendation, technical details, and available screenshot evidence.
 
 ## Configuration
 
@@ -328,12 +330,12 @@ CI defaults to `AUDIT_FAIL_ON_SEVERITY=Medium` and a three-hour audit timeout. O
 
 `.env.example` is tuned for this size. Measured there with 2 workers:
 
-| | Value |
-| --- | --- |
-| Time per page per viewport | ~31 s (heavy pages up to ~2 min) |
-| Pages per hour, all 5 viewports | ~23 |
-| Peak memory while testing | ~1.5 GB |
-| Peak memory while building reports for 200 pages | ~2.7 GB |
+|                                                  | Value                            |
+| ------------------------------------------------ | -------------------------------- |
+| Time per page per viewport                       | ~31 s (heavy pages up to ~2 min) |
+| Pages per hour, all 5 viewports                  | ~23                              |
+| Peak memory while testing                        | ~1.5 GB                          |
+| Peak memory while building reports for 200 pages | ~2.7 GB                          |
 
 What keeps it stable:
 

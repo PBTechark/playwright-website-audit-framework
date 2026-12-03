@@ -1,14 +1,13 @@
 import type { Finding, Severity } from './api';
+import { issueGroupKey } from '../../../utils/issueGrouping';
 
-/**
- * One issue on one page, with every viewport it was found in. The engine reports each
- * page/viewport pair separately, so the same problem in five viewports arrives as five findings.
- */
+/** One issue type per audit target, retaining all matching component, page, and viewport findings. */
 export interface IssueGroup {
   key: string;
   severity: Severity;
   category: string;
-  url: string;
+  urls: string[];
+  componentCount: number;
   title: string;
   summary: string | null;
   findings: Finding[];
@@ -17,18 +16,34 @@ export interface IssueGroup {
 
 export function groupFindings(findings: Finding[]): IssueGroup[] {
   const groups = new Map<string, IssueGroup>();
+  const componentKeys = new Map<string, Set<string>>();
   for (const finding of findings) {
-    const key = [finding.severity, finding.category, finding.url, finding.description].join('\u0000');
+    const key = issueGroupKey(finding);
     let group = groups.get(key);
     if (!group) {
-      group = { key, severity: finding.severity, category: finding.category, url: finding.url, ...splitTitle(finding.description), findings: [], viewports: [] };
+      group = {
+        key,
+        severity: finding.severity,
+        category: finding.category,
+        urls: [],
+        componentCount: 0,
+        ...splitTitle(finding.description),
+        findings: [],
+        viewports: []
+      };
       groups.set(key, group);
+      componentKeys.set(key, new Set<string>());
     }
     group.findings.push(finding);
+    if (!group.urls.includes(finding.url)) group.urls.push(finding.url);
+    componentKeys.get(key)?.add(`${finding.url}\u0000${finding.selector ?? finding.description}`);
     if (!group.viewports.includes(finding.viewport)) group.viewports.push(finding.viewport);
   }
   // Findings arrive sorted by severity, so insertion order keeps the most severe issues first.
-  return [...groups.values()];
+  return [...groups.values()].map((group) => ({
+    ...group,
+    componentCount: componentKeys.get(group.key)?.size ?? 0
+  }));
 }
 
 /** "Clipped Text: Text appears clipped…" becomes a short title plus a summary sentence. */

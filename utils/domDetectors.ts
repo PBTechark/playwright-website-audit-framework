@@ -113,9 +113,8 @@ async function collectLayoutShiftSnapshot(
         ['data-test', element.getAttribute('data-test') ?? '']
       ]) {
         if (!value) continue;
-        const candidate = attribute === 'id'
-          ? `#${CSS.escape(value)}`
-          : `[${attribute}="${CSS.escape(value)}"]`;
+        const candidate =
+          attribute === 'id' ? `#${CSS.escape(value)}` : `[${attribute}="${CSS.escape(value)}"]`;
         if (uniquelySelectsElement(candidate)) return candidate;
       }
 
@@ -125,7 +124,9 @@ async function collectLayoutShiftSnapshot(
         const siblings = node.parentElement
           ? Array.from(node.parentElement.children).filter((item) => item.tagName === node!.tagName)
           : [];
-        parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${Math.max(1, siblings.indexOf(node) + 1)})`);
+        parts.unshift(
+          `${node.tagName.toLowerCase()}:nth-of-type(${Math.max(1, siblings.indexOf(node) + 1)})`
+        );
         node = node.parentElement;
         const candidate = `body > ${parts.join(' > ')}`;
         if (node === document.body && uniquelySelectsElement(candidate)) return candidate;
@@ -156,12 +157,24 @@ async function collectLayoutShiftSnapshot(
       const durations = `${style.animationDuration},${style.transitionDuration}`
         .split(',')
         .map((item) => cssTimeToMs(item));
-      const names = style.animationName.split(',').map((item) => item.trim()).filter(Boolean);
-      const transitionProperties = style.transitionProperty.split(',').map((item) => item.trim()).filter(Boolean);
-      const cssMotion = durations.some((duration) => duration > 0) &&
-        (names.some((name) => name !== 'none') || transitionProperties.some((property) => property !== 'none'));
-      const hintedMotion = /animate|animation|motion|reveal|fade|slide|aos|wow|gsap|lottie|parallax|marquee|swiper|splide|slick|carousel/.test(motionTextFor(element));
-      const compositorMotion = /transform|opacity|filter|left|right|top|bottom|height|width/.test(style.willChange) ||
+      const names = style.animationName
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const transitionProperties = style.transitionProperty
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const cssMotion =
+        durations.some((duration) => duration > 0) &&
+        (names.some((name) => name !== 'none') ||
+          transitionProperties.some((property) => property !== 'none'));
+      const hintedMotion =
+        /animate|animation|motion|reveal|fade|slide|aos|wow|gsap|lottie|parallax|marquee|swiper|splide|slick|carousel/.test(
+          motionTextFor(element)
+        );
+      const compositorMotion =
+        /transform|opacity|filter|left|right|top|bottom|height|width/.test(style.willChange) ||
         style.transform !== 'none';
       if (cssMotion || hintedMotion || compositorMotion) return true;
       return Array.from(element.children)
@@ -244,9 +257,11 @@ async function collectLayoutShiftSnapshot(
     };
 
     const selectorCounts = new Map<string, number>();
-    return Array.from(document.body.querySelectorAll<HTMLElement>(
-      'img,li,ul,ol,nav,header,footer,main,section,article,div,button,a,p,span,form,input,select,textarea,h1,h2,h3,[role="button"],[role="navigation"],[role="main"],[role="search"]'
-    ))
+    return Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        'img,li,ul,ol,nav,header,footer,main,section,article,div,button,a,p,span,form,input,select,textarea,h1,h2,h3,[role="button"],[role="navigation"],[role="main"],[role="search"]'
+      )
+    )
       .map((element): SnapshotItem | null => {
         const rect = element.getBoundingClientRect();
         const style = window.getComputedStyle(element);
@@ -261,14 +276,17 @@ async function collectLayoutShiftSnapshot(
         }
 
         const fixedLayer = fixedOrStickyAncestor(element);
-        const ignoredSelector = runtimeConfig.ignoreSelectors.find((selector) => safeMatches(element, selector));
+        const ignoredSelector = runtimeConfig.ignoreSelectors.find((selector) =>
+          safeMatches(element, selector)
+        );
         const ignoreReason = ignoredSelector
           ? `selector:${ignoredSelector}`
           : fixedLayer
             ? `${fixedLayer.position}:${fixedLayer.selector}`
             : undefined;
         const importance = importanceFor(element, rect);
-        const area = Math.max(0, Math.min(rect.right, viewportWidth) - Math.max(rect.left, 0)) *
+        const area =
+          Math.max(0, Math.min(rect.right, viewportWidth) - Math.max(rect.left, 0)) *
           Math.max(0, Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0));
         const selector = selectorFor(element);
         const selectorIndex = selectorCounts.get(selector) ?? 0;
@@ -319,7 +337,12 @@ function movementDirection(dx: number, dy: number): string {
 
 function typeForShift(item: LayoutSnapshotItem): string {
   if (item.hasImage) return 'Image Shift';
-  if (item.tag === 'li' || item.tag === 'ul' || item.tag === 'ol' || item.selector.includes('li:nth-of-type')) {
+  if (
+    item.tag === 'li' ||
+    item.tag === 'ul' ||
+    item.tag === 'ol' ||
+    item.selector.includes('li:nth-of-type')
+  ) {
     return 'Content Shift';
   }
   return 'Layout Shift';
@@ -341,14 +364,16 @@ function buildShiftDefect(
     dx / Math.max(1, previous.rect.width),
     dy / Math.max(1, previous.rect.height)
   );
-  const viewportMovementPercent = Math.max(
-    dx / Math.max(1, previous.viewportWidth, current.viewportWidth),
-    dy / Math.max(1, previous.viewportHeight, current.viewportHeight)
-  ) * 100;
+  const viewportMovementPercent =
+    Math.max(
+      dx / Math.max(1, previous.viewportWidth, current.viewportWidth),
+      dy / Math.max(1, previous.viewportHeight, current.viewportHeight)
+    ) * 100;
   const importanceScore = Math.max(previous.importanceScore, current.importanceScore);
-  const importanceCategory = previous.importanceScore >= current.importanceScore
-    ? previous.importanceCategory
-    : current.importanceCategory;
+  const importanceCategory =
+    previous.importanceScore >= current.importanceScore
+      ? previous.importanceCategory
+      : current.importanceCategory;
   const viewportCoveragePercent = Math.max(previous.viewportCoveragePercent, current.viewportCoveragePercent);
   const interactionAffected = previous.interactionAffected || current.interactionAffected;
   const direction = movementDirection(signedDx, signedDy);
@@ -410,7 +435,16 @@ function buildShiftDefect(
       : `Movement exceeds the ${config.failPx}px fail threshold.`;
   }
 
-  const criticalImportance = ['navigation', 'header', 'hero', 'primaryCta', 'loginForm', 'checkout', 'payment', 'form'];
+  const criticalImportance = [
+    'navigation',
+    'header',
+    'hero',
+    'primaryCta',
+    'loginForm',
+    'checkout',
+    'payment',
+    'form'
+  ];
   if (decision === 'FAIL' && (criticalImportance.includes(importanceCategory) || interactionAffected)) {
     severity = 'Critical';
     decision = 'CRITICAL';
@@ -421,14 +455,17 @@ function buildShiftDefect(
     failureReason = `${failureReason} CLS ${clsValue} is above ${config.clsFail}, so visible movement is escalated.`;
   }
 
-  const humanVisibilityScore = Math.min(100, Math.round(
-    movement * 0.9 +
-    viewportMovementPercent * 6 +
-    viewportCoveragePercent * 0.25 +
-    importanceScore * 8 +
-    (interactionAffected ? 12 : 0) +
-    (clsValue > config.clsFail ? 10 : clsValue > config.clsWarning ? 5 : 0)
-  ));
+  const humanVisibilityScore = Math.min(
+    100,
+    Math.round(
+      movement * 0.9 +
+        viewportMovementPercent * 6 +
+        viewportCoveragePercent * 0.25 +
+        importanceScore * 8 +
+        (interactionAffected ? 12 : 0) +
+        (clsValue > config.clsFail ? 10 : clsValue > config.clsWarning ? 5 : 0)
+    )
+  );
 
   return {
     type: typeForShift(current),
@@ -437,12 +474,14 @@ function buildShiftDefect(
       ? `Element position changed by ${movement.toFixed(1)}px (${round(viewportMovementPercent)}% viewport movement) between equivalent page loads. ${decision}: ${failureReason}`
       : `Element moved by ${Math.round(movement)}px (${round(viewportMovementPercent)}% viewport movement) after the visual stability window. ${decision}: ${failureReason}`,
     severity,
-      details: {
-        assertion: isReload ? 'human-visible reload position stability' : 'human-visible post-load layout stability',
-        layoutShiftMode: config.mode,
-        selector: current.selector,
-        before: previous.rect,
-        after: current.rect,
+    details: {
+      assertion: isReload
+        ? 'human-visible reload position stability'
+        : 'human-visible post-load layout stability',
+      layoutShiftMode: config.mode,
+      selector: current.selector,
+      before: previous.rect,
+      after: current.rect,
       delta: { dx: round(dx), dy: round(dy), signedDx: round(signedDx), signedDy: round(signedDy) },
       pixelMovement: round(movement),
       relativeMovement: round(relativeMovement, 3),
@@ -500,12 +539,16 @@ function groupHumanVisionShiftDefects(defects: DomDefect[]): DomDefect[] {
     const ranked = [...group].sort((left, right) => {
       const leftDetails = left.details as Record<string, unknown>;
       const rightDetails = right.details as Record<string, unknown>;
-      const severityRank = (severity?: string) => ({ Critical: 0, High: 1, Medium: 2, Low: 3 }[severity ?? 'Low'] ?? 3);
-      return severityRank(left.severity) - severityRank(right.severity) ||
+      const severityRank = (severity?: string) =>
+        ({ Critical: 0, High: 1, Medium: 2, Low: 3 })[severity ?? 'Low'] ?? 3;
+      return (
+        severityRank(left.severity) - severityRank(right.severity) ||
         Number(rightDetails.pixelMovement ?? 0) - Number(leftDetails.pixelMovement ?? 0) ||
-        Number(rightDetails.viewportCoveragePercent ?? 0) - Number(leftDetails.viewportCoveragePercent ?? 0) ||
+        Number(rightDetails.viewportCoveragePercent ?? 0) -
+          Number(leftDetails.viewportCoveragePercent ?? 0) ||
         Number(rightDetails.importanceScore ?? 0) - Number(leftDetails.importanceScore ?? 0) ||
-        Number(rightDetails.humanVisibilityScore ?? 0) - Number(leftDetails.humanVisibilityScore ?? 0);
+        Number(rightDetails.humanVisibilityScore ?? 0) - Number(leftDetails.humanVisibilityScore ?? 0)
+      );
     });
     const representative = ranked[0];
     if (ranked.length === 1) return representative;
@@ -557,9 +600,8 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         ['data-test', element.getAttribute('data-test') ?? '']
       ]) {
         if (!value) continue;
-        const candidate = attribute === 'id'
-          ? `#${CSS.escape(value)}`
-          : `[${attribute}="${CSS.escape(value)}"]`;
+        const candidate =
+          attribute === 'id' ? `#${CSS.escape(value)}` : `[${attribute}="${CSS.escape(value)}"]`;
         if (uniquelySelectsElement(candidate)) return candidate;
       }
 
@@ -569,7 +611,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         const siblings = node.parentElement
           ? Array.from(node.parentElement.children).filter((item) => item.tagName === node!.tagName)
           : [];
-        parts.unshift(`${node.tagName.toLowerCase()}:nth-of-type(${Math.max(1, siblings.indexOf(node) + 1)})`);
+        parts.unshift(
+          `${node.tagName.toLowerCase()}:nth-of-type(${Math.max(1, siblings.indexOf(node) + 1)})`
+        );
         node = node.parentElement;
         const candidate = `body > ${parts.join(' > ')}`;
         if (node === document.body && uniquelySelectsElement(candidate)) return candidate;
@@ -586,7 +630,8 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     const canUserScrollHorizontally = (): boolean => {
       const rootOverflowX = getComputedStyle(document.documentElement).overflowX;
       const bodyOverflowX = getComputedStyle(document.body).overflowX;
-      if (['hidden', 'clip'].includes(rootOverflowX) || ['hidden', 'clip'].includes(bodyOverflowX)) return false;
+      if (['hidden', 'clip'].includes(rootOverflowX) || ['hidden', 'clip'].includes(bodyOverflowX))
+        return false;
 
       const before = window.scrollX;
       const maxScroll = Math.max(
@@ -612,43 +657,46 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       style.clip === 'rect(0px, 0px, 0px, 0px)' ||
       style.clipPath === 'inset(50%)';
 
-    const isDynamicUi = (element: HTMLElement): boolean => Boolean(element.closest(
-      [
-        '[data-audit-ignore-visual]',
-        '[data-audit-ignore-layout-shift]',
-        '[aria-live]',
-        '[role="alert"]',
-        '[role="status"]',
-        '[class*="cookie" i]',
-        '[id*="cookie" i]',
-        '[class*="consent" i]',
-        '[id*="consent" i]',
-        '[class*="chat" i]',
-        '[id*="chat" i]',
-        '[class*="toast" i]',
-        '[id*="toast" i]',
-        '[class*="support" i]',
-        '[class*="floating" i]',
-        '[class*="userway" i]',
-        '[id*="userway" i]',
-        '[class*="accessibility" i]',
-        '[id*="accessibility" i]',
-        '[aria-label*="accessibility" i]',
-        '[title*="accessibility" i]',
-        '[class*="ad-" i]',
-        '[id*="ad-" i]',
-        '[class*="advert" i]',
-        '[class*="carousel" i]',
-        '[class*="slider" i]',
-        '[class*="swiper" i]',
-        '[class*="slick" i]',
-        '[aria-roledescription="carousel"]',
-        '[class*="spinner" i]',
-        '[class*="loader" i]',
-        '[class*="progress" i]',
-        'progress'
-      ].join(',')
-    ));
+    const isDynamicUi = (element: HTMLElement): boolean =>
+      Boolean(
+        element.closest(
+          [
+            '[data-audit-ignore-visual]',
+            '[data-audit-ignore-layout-shift]',
+            '[aria-live]',
+            '[role="alert"]',
+            '[role="status"]',
+            '[class*="cookie" i]',
+            '[id*="cookie" i]',
+            '[class*="consent" i]',
+            '[id*="consent" i]',
+            '[class*="chat" i]',
+            '[id*="chat" i]',
+            '[class*="toast" i]',
+            '[id*="toast" i]',
+            '[class*="support" i]',
+            '[class*="floating" i]',
+            '[class*="userway" i]',
+            '[id*="userway" i]',
+            '[class*="accessibility" i]',
+            '[id*="accessibility" i]',
+            '[aria-label*="accessibility" i]',
+            '[title*="accessibility" i]',
+            '[class*="ad-" i]',
+            '[id*="ad-" i]',
+            '[class*="advert" i]',
+            '[class*="carousel" i]',
+            '[class*="slider" i]',
+            '[class*="swiper" i]',
+            '[class*="slick" i]',
+            '[aria-roledescription="carousel"]',
+            '[class*="spinner" i]',
+            '[class*="loader" i]',
+            '[class*="progress" i]',
+            'progress'
+          ].join(',')
+        )
+      );
 
     const cssTimeToMs = (value: string): number => {
       const trimmed = value.trim();
@@ -666,12 +714,24 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       const durations = `${style.animationDuration},${style.transitionDuration}`
         .split(',')
         .map((item) => cssTimeToMs(item));
-      const animationNames = style.animationName.split(',').map((item) => item.trim()).filter(Boolean);
-      const transitionProperties = style.transitionProperty.split(',').map((item) => item.trim()).filter(Boolean);
-      const cssMotion = durations.some((duration) => duration > 0) &&
-        (animationNames.some((name) => name !== 'none') || transitionProperties.some((property) => property !== 'none'));
-      const hintedMotion = /animate|animation|motion|reveal|fade|slide|aos|wow|gsap|lottie|parallax|marquee|swiper|splide|slick|carousel/.test(motionTextFor(element));
-      const compositorMotion = /transform|opacity|filter|left|right|top|bottom|height|width/.test(style.willChange) ||
+      const animationNames = style.animationName
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const transitionProperties = style.transitionProperty
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const cssMotion =
+        durations.some((duration) => duration > 0) &&
+        (animationNames.some((name) => name !== 'none') ||
+          transitionProperties.some((property) => property !== 'none'));
+      const hintedMotion =
+        /animate|animation|motion|reveal|fade|slide|aos|wow|gsap|lottie|parallax|marquee|swiper|splide|slick|carousel/.test(
+          motionTextFor(element)
+        );
+      const compositorMotion =
+        /transform|opacity|filter|left|right|top|bottom|height|width/.test(style.willChange) ||
         style.transform !== 'none';
       if (cssMotion || hintedMotion || compositorMotion) return true;
       return Array.from(element.children)
@@ -680,9 +740,14 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     };
 
     const textFor = (element: HTMLElement): string => {
-      const descendantHints = Array.from(element.querySelectorAll<HTMLElement>('[id],[class],[aria-label],[title]'))
+      const descendantHints = Array.from(
+        element.querySelectorAll<HTMLElement>('[id],[class],[aria-label],[title]')
+      )
         .slice(0, 8)
-        .map((child) => `${child.id} ${child.className} ${child.getAttribute('aria-label') ?? ''} ${child.getAttribute('title') ?? ''}`)
+        .map(
+          (child) =>
+            `${child.id} ${child.className} ${child.getAttribute('aria-label') ?? ''} ${child.getAttribute('title') ?? ''}`
+        )
         .join(' ');
       return `${element.innerText || ''} ${element.getAttribute('aria-label') || ''} ${element.getAttribute('title') || ''} ${element.id} ${element.className} ${descendantHints}`.toLowerCase();
     };
@@ -690,38 +755,63 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     const isFloatingUtility = (element: HTMLElement): boolean => {
       const text = textFor(element);
       const style = getComputedStyle(element);
-      return ['fixed', 'sticky'].includes(style.position) && /contact|chat|support|scroll|back to top|top/.test(text);
+      return (
+        ['fixed', 'sticky'].includes(style.position) &&
+        /contact|chat|support|scroll|back to top|top/.test(text)
+      );
     };
 
     const hasVisibleHorizontalOverflow = (elements: HTMLElement[]): HTMLElement | null => {
       for (const element of elements) {
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
-        if (isAccessibilityOnly(element, style, rect) || isDynamicUi(element) || isFloatingUtility(element)) continue;
+        if (isAccessibilityOnly(element, style, rect) || isDynamicUi(element) || isFloatingUtility(element))
+          continue;
         if (style.position === 'absolute' || style.position === 'fixed') {
           const text = textFor(element);
-          if (/menu|drawer|panel|modal|tooltip|popover|dropdown|mega|flyout|offcanvas|off-canvas|slide|carousel|swiper|slick/.test(text)) continue;
+          if (
+            /menu|drawer|panel|modal|tooltip|popover|dropdown|mega|flyout|offcanvas|off-canvas|slide|carousel|swiper|slick/.test(
+              text
+            )
+          )
+            continue;
         }
         const visibleHeight = Math.max(0, Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0));
         const visibleWidth = Math.max(0, Math.min(rect.right, viewportWidth) - Math.max(rect.left, 0));
         const visibleRatio = visibleWidth / Math.max(1, rect.width);
         const userFacing =
-          element.matches('main,section,article,header,footer,nav,img,a,button,input,select,textarea,h1,h2,h3,p,li') ||
+          element.matches(
+            'main,section,article,header,footer,nav,img,a,button,input,select,textarea,h1,h2,h3,p,li'
+          ) ||
           Boolean((element.innerText || '').trim()) ||
           Boolean(element.querySelector('img,svg,canvas,video,a,button,input,select,textarea'));
         const hasOverflowBeyondViewport = rect.right > viewportWidth + 24 || rect.width > viewportWidth + 24;
-        if (visibleHeight > 16 && visibleWidth > 24 && visibleRatio >= 0.2 && userFacing && hasOverflowBeyondViewport) {
+        if (
+          visibleHeight > 16 &&
+          visibleWidth > 24 &&
+          visibleRatio >= 0.2 &&
+          userFacing &&
+          hasOverflowBeyondViewport
+        ) {
           return element;
         }
       }
       return null;
     };
 
-    const isReportableOffscreenElement = (element: HTMLElement, rect: DOMRect, style: CSSStyleDeclaration): boolean => {
+    const isReportableOffscreenElement = (
+      element: HTMLElement,
+      rect: DOMRect,
+      style: CSSStyleDeclaration
+    ): boolean => {
       if (style.transform !== 'none' || isDynamicUi(element) || isFloatingUtility(element)) return false;
       if (['absolute', 'fixed'].includes(style.position)) {
         const text = textFor(element);
-        if (/menu|drawer|panel|modal|tooltip|popover|dropdown|mega|flyout|offcanvas|off-canvas|slide|carousel|swiper|slick|background|decor/.test(text)) {
+        if (
+          /menu|drawer|panel|modal|tooltip|popover|dropdown|mega|flyout|offcanvas|off-canvas|slide|carousel|swiper|slick|background|decor/.test(
+            text
+          )
+        ) {
           return false;
         }
       }
@@ -732,7 +822,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       const clippedLeft = rect.left < -24 && rect.right > 32;
       const clippedRight = rect.right > viewportWidth + 24 && rect.left < viewportWidth - 32;
       const important =
-        element.matches('a,button,input,select,textarea,img,h1,h2,h3,p,li,nav,header,footer,main,section,article') ||
+        element.matches(
+          'a,button,input,select,textarea,img,h1,h2,h3,p,li,nav,header,footer,main,section,article'
+        ) ||
         Boolean(element.querySelector('a,button,input,select,textarea,img,video,canvas')) ||
         Boolean((element.innerText || '').trim());
       const directlyActionable = element.matches('a,button,input,select,textarea,[role="button"]');
@@ -740,9 +832,11 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       return important && visibleRatio >= 0.15 && visibleRatio <= 0.92 && (clippedLeft || clippedRight);
     };
 
-    const visibleElements = Array.from(document.body.querySelectorAll<HTMLElement>(
-      'a,button,input,select,textarea,img,header,footer,nav,main,section,article,div,li,ul,ol,h1,h2,h3,p,span'
-    ))
+    const visibleElements = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        'a,button,input,select,textarea,img,iframe,[role],[tabindex],header,footer,nav,main,section,article,div,li,ul,ol,h1,h2,h3,p,span'
+      )
+    )
       .filter((element) => {
         const rect = element.getBoundingClientRect();
         const style = window.getComputedStyle(element);
@@ -764,7 +858,8 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       defects.push({
         type: 'Horizontal Scroll',
         selector: overflowElement ? selectorFor(overflowElement) : 'html',
-        description: 'Page creates visible horizontal scrolling from user-facing content outside the viewport.',
+        description:
+          'Page creates visible horizontal scrolling from user-facing content outside the viewport.',
         details: {
           scrollWidth: documentScrollWidth,
           viewportWidth,
@@ -793,13 +888,20 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         });
       }
 
-      const clipsOverflow = ['hidden', 'clip'].includes(style.overflow) ||
-        ['hidden', 'clip'].includes(style.overflowX) || ['hidden', 'clip'].includes(style.overflowY);
+      const clipsOverflow =
+        ['hidden', 'clip'].includes(style.overflow) ||
+        ['hidden', 'clip'].includes(style.overflowX) ||
+        ['hidden', 'clip'].includes(style.overflowY);
       const hasOwnText = Array.from(element.childNodes).some(
         (node) => node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim())
       );
-      if (text && hasOwnText && clipsOverflow && intersectsViewport(rect, 25) &&
-          (element.scrollWidth > element.clientWidth + 2 || element.scrollHeight > element.clientHeight + 2)) {
+      if (
+        text &&
+        hasOwnText &&
+        clipsOverflow &&
+        intersectsViewport(rect, 25) &&
+        (element.scrollWidth > element.clientWidth + 2 || element.scrollHeight > element.clientHeight + 2)
+      ) {
         defects.push({
           type: 'Clipped Text',
           selector,
@@ -813,52 +915,65 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         });
       }
 
-      if ((element.matches('section,article,div') || element.getAttribute('role') === 'region') && rect.height > 120 && intersectsViewport(rect, 240)) {
+      if (
+        (element.matches('section,article,div') || element.getAttribute('role') === 'region') &&
+        rect.height > 120 &&
+        intersectsViewport(rect, 240)
+      ) {
         const visibleContentSelector = 'img,svg,video,canvas,iframe,button,a,input,select,textarea';
-        const visibleContentElements = Array.from(element.querySelectorAll<HTMLElement>(visibleContentSelector));
+        const visibleContentElements = Array.from(
+          element.querySelectorAll<HTMLElement>(visibleContentSelector)
+        );
         const isVisibleContentElement = (child: HTMLElement): boolean => {
           const childRect = child.getBoundingClientRect();
           const childStyle = getComputedStyle(child);
-          return childRect.width > 2 &&
+          return (
+            childRect.width > 2 &&
             childRect.height > 2 &&
             childStyle.display !== 'none' &&
             childStyle.visibility !== 'hidden' &&
-            Number(childStyle.opacity) > 0.01;
+            Number(childStyle.opacity) > 0.01
+          );
         };
         const hasVisibleMediaOrControl = visibleContentElements.some(isVisibleContentElement);
         const hasVisibleContent = text.length > 0 || hasVisibleMediaOrControl;
         const responsiveContentAreaThreshold = Math.max(1600, rect.width * rect.height * 0.02);
-        const hasSubstantialResponsiveContent = text.length > 0 ||
+        const hasSubstantialResponsiveContent =
+          text.length > 0 ||
           visibleContentElements.some((child) => {
             const childRect = child.getBoundingClientRect();
-            return childRect.width > 20 &&
+            return (
+              childRect.width > 20 &&
               childRect.height > 20 &&
               childRect.width * childRect.height >= responsiveContentAreaThreshold &&
-              isVisibleContentElement(child);
+              isVisibleContentElement(child)
+            );
           });
-        const isIgnoredResponsiveOverlay = Boolean(element.closest(
-          [
-            '[data-audit-ignore-visual]',
-            '[data-audit-ignore-layout-shift]',
-            '[aria-live]',
-            '[role="alert"]',
-            '[role="status"]',
-            '[class*="cookie" i]',
-            '[id*="cookie" i]',
-            '[class*="consent" i]',
-            '[id*="consent" i]',
-            '[class*="chat" i]',
-            '[id*="chat" i]',
-            '[class*="support" i]',
-            '[class*="floating" i]',
-            '[class*="toast" i]',
-            '[id*="toast" i]',
-            '[class*="userway" i]',
-            '[id*="userway" i]',
-            '[class*="accessibility" i]',
-            '[id*="accessibility" i]'
-          ].join(',')
-        ));
+        const isIgnoredResponsiveOverlay = Boolean(
+          element.closest(
+            [
+              '[data-audit-ignore-visual]',
+              '[data-audit-ignore-layout-shift]',
+              '[aria-live]',
+              '[role="alert"]',
+              '[role="status"]',
+              '[class*="cookie" i]',
+              '[id*="cookie" i]',
+              '[class*="consent" i]',
+              '[id*="consent" i]',
+              '[class*="chat" i]',
+              '[id*="chat" i]',
+              '[class*="support" i]',
+              '[class*="floating" i]',
+              '[class*="toast" i]',
+              '[id*="toast" i]',
+              '[class*="userway" i]',
+              '[id*="userway" i]',
+              '[class*="accessibility" i]',
+              '[id*="accessibility" i]'
+            ].join(',')
+          )
+        );
         const responsiveRegionArea = rect.width * rect.height;
         const viewportArea = viewportWidth * viewportHeight;
         const isExcessiveResponsiveWhitespace =
@@ -875,12 +990,16 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         const hasNamedContentIntent =
           Boolean(element.getAttribute('aria-label')?.trim()) ||
           Boolean(element.getAttribute('title')?.trim()) ||
-          /card|tile|panel|module|content|cta|hero|feature|service|product|story|testimonial|pricing|logo|client|partner|resource|case|work|workflow|memo/.test(classAndId);
-        const hasContainerChrome = style.borderStyle !== 'none' ||
-          style.outlineStyle !== 'none' ||
-          style.boxShadow !== 'none';
-        const hasVisibleBackground = style.backgroundImage !== 'none' &&
-          !/linear-gradient\(rgba\(0,\s*0,\s*0,\s*0\),\s*rgba\(0,\s*0,\s*0,\s*0\)\)/i.test(style.backgroundImage) ||
+          /card|tile|panel|module|content|cta|hero|feature|service|product|story|testimonial|pricing|logo|client|partner|resource|case|work|workflow|memo/.test(
+            classAndId
+          );
+        const hasContainerChrome =
+          style.borderStyle !== 'none' || style.outlineStyle !== 'none' || style.boxShadow !== 'none';
+        const hasVisibleBackground =
+          (style.backgroundImage !== 'none' &&
+            !/linear-gradient\(rgba\(0,\s*0,\s*0,\s*0\),\s*rgba\(0,\s*0,\s*0,\s*0\)\)/i.test(
+              style.backgroundImage
+            )) ||
           !['rgba(0, 0, 0, 0)', 'transparent'].includes(style.backgroundColor);
         const isLikelyLayoutSpacer =
           rect.width >= viewportWidth * 0.75 &&
@@ -901,19 +1020,21 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
           const reportedTop = Number(reported.top);
           const reportedRight = reportedLeft + Number(reported.width);
           const reportedBottom = reportedTop + Number(reported.height);
-          return reportedLeft <= rect.left &&
+          return (
+            reportedLeft <= rect.left &&
             reportedTop <= rect.top &&
             reportedRight >= rect.right &&
-            reportedBottom >= rect.bottom;
+            reportedBottom >= rect.bottom
+          );
         });
         if (isExcessiveResponsiveWhitespace && !alreadyReportedResponsiveWhitespace) {
           const isHighSeverity =
-            rect.height >= viewportHeight * 0.45 ||
-            responsiveRegionArea >= viewportArea * 0.3;
+            rect.height >= viewportHeight * 0.45 || responsiveRegionArea >= viewportArea * 0.3;
           defects.push({
             type: 'Excessive Responsive Whitespace',
             selector,
-            description: 'A large in-page region has no substantial visible content and consumes a significant part of this responsive viewport.',
+            description:
+              'A large in-page region has no substantial visible content and consumes a significant part of this responsive viewport.',
             severity: isHighSeverity ? 'High' : 'Medium',
             details: {
               left: Number(rect.left.toFixed(1)),
@@ -923,7 +1044,7 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
               viewport: auditViewportName ?? 'Mobile or iPad',
               viewportWidth,
               viewportHeight,
-              viewportAreaPercent: Number((responsiveRegionArea / viewportArea * 100).toFixed(1))
+              viewportAreaPercent: Number(((responsiveRegionArea / viewportArea) * 100).toFixed(1))
             }
           });
         }
@@ -940,7 +1061,10 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
             type: 'Empty Container',
             selector,
             description: 'A large visible container has no meaningful visible content.',
-            severity: rect.width * rect.height > viewportWidth * viewportHeight * 0.08 || hasVisibleBackground ? 'Medium' : 'Low',
+            severity:
+              rect.width * rect.height > viewportWidth * viewportHeight * 0.08 || hasVisibleBackground
+                ? 'Medium'
+                : 'Low',
             details: {
               left: Number(rect.left.toFixed(1)),
               top: Number(rect.top.toFixed(1)),
@@ -954,7 +1078,12 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         }
       }
 
-      if (element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0 && intersectsViewport(rect, 25)) {
+      if (
+        element instanceof HTMLImageElement &&
+        element.complete &&
+        element.naturalWidth > 0 &&
+        intersectsViewport(rect, 25)
+      ) {
         const naturalRatio = element.naturalWidth / element.naturalHeight;
         const renderedRatio = rect.width / rect.height;
         if (Number.isFinite(naturalRatio) && Math.abs(naturalRatio - renderedRatio) > 0.35) {
@@ -967,7 +1096,13 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         }
       }
 
-      if (['fixed', 'sticky'].includes(style.position) && !isFloatingUtility(element) && rect.top < 0 && rect.bottom > 0 && rect.height > viewportHeight * 0.45) {
+      if (
+        ['fixed', 'sticky'].includes(style.position) &&
+        !isFloatingUtility(element) &&
+        rect.top < 0 &&
+        rect.bottom > 0 &&
+        rect.height > viewportHeight * 0.45
+      ) {
         defects.push({
           type: 'Sticky Obstruction',
           selector,
@@ -977,12 +1112,36 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       }
     }
 
+    const isPositionedOverlay = (element: HTMLElement): boolean => {
+      let current: HTMLElement | null = element;
+      while (current && current !== document.body) {
+        const style = getComputedStyle(current);
+        if (['fixed', 'sticky'].includes(style.position)) {
+          return !current.matches('header,nav,[role="banner"],[role="navigation"]');
+        }
+        if (style.position === 'absolute' && style.zIndex !== 'auto' && Number(style.zIndex) > 0) {
+          return true;
+        }
+        current = current.parentElement;
+      }
+      return false;
+    };
+    const isOverlapOverlayCandidate = (element: HTMLElement): boolean =>
+      element.tagName.toLowerCase() === 'iframe' || isPositionedOverlay(element);
     const overlapCandidates = visibleElements
       .filter((element) => {
         const tag = element.tagName.toLowerCase();
-        return intersectsViewport(element.getBoundingClientRect(), 25) &&
-          (['a', 'button', 'input', 'select', 'textarea', 'img'].includes(tag) || element.getAttribute('role') === 'button');
+        return (
+          intersectsViewport(element.getBoundingClientRect(), 25) &&
+          (['a', 'button', 'input', 'select', 'textarea', 'img'].includes(tag) ||
+            element.getAttribute('role') === 'button' ||
+            isOverlapOverlayCandidate(element))
+        );
       })
+      .sort(
+        (first, second) =>
+          Number(isOverlapOverlayCandidate(second)) - Number(isOverlapOverlayCandidate(first))
+      )
       .slice(0, 250);
 
     const footer = document.querySelector<HTMLElement>(
@@ -998,7 +1157,10 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       );
       const footerDocumentBottom = footerRect.bottom + window.scrollY;
       const trailingWhitespace = Math.max(0, documentHeight - footerDocumentBottom);
-      const footerVisibleWidth = Math.max(0, Math.min(footerRect.right, viewportWidth) - Math.max(footerRect.left, 0));
+      const footerVisibleWidth = Math.max(
+        0,
+        Math.min(footerRect.right, viewportWidth) - Math.max(footerRect.left, 0)
+      );
       if (
         trailingWhitespace > Math.max(120, viewportHeight * 0.12) &&
         footerVisibleWidth > viewportWidth * 0.5 &&
@@ -1017,9 +1179,11 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
           }
         });
       }
-      const controls = Array.from(document.querySelectorAll<HTMLElement>(
-        'a,button,[role="button"],input[type="button"],input[type="submit"]'
-      ));
+      const controls = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'a,button,[role="button"],input[type="button"],input[type="submit"]'
+        )
+      );
       for (const control of controls) {
         const controlRect = control.getBoundingClientRect();
         if (controlRect.width <= 1 || controlRect.height <= 1) continue;
@@ -1031,13 +1195,21 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
           positionedLayer = positionedLayer.parentElement;
         }
         if (!positionedLayer) continue;
-        if (positionedLayer.matches('header,nav,[role="banner"],[role="navigation"]') ||
-          Boolean(positionedLayer.closest('header,nav,[role="banner"],[role="navigation"]'))) {
+        if (
+          positionedLayer.matches('header,nav,[role="banner"],[role="navigation"]') ||
+          Boolean(positionedLayer.closest('header,nav,[role="banner"],[role="navigation"]'))
+        ) {
           continue;
         }
 
-        const xOverlap = Math.max(0, Math.min(controlRect.right, footerRect.right) - Math.max(controlRect.left, footerRect.left));
-        const yOverlap = Math.max(0, Math.min(controlRect.bottom, footerRect.bottom) - Math.max(controlRect.top, footerRect.top));
+        const xOverlap = Math.max(
+          0,
+          Math.min(controlRect.right, footerRect.right) - Math.max(controlRect.left, footerRect.left)
+        );
+        const yOverlap = Math.max(
+          0,
+          Math.min(controlRect.bottom, footerRect.bottom) - Math.max(controlRect.top, footerRect.top)
+        );
         const overlapArea = xOverlap * yOverlap;
         const controlArea = controlRect.width * controlRect.height;
         const overlapRatio = controlArea > 0 ? overlapArea / controlArea : 0;
@@ -1045,10 +1217,20 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         const centerY = Math.max(0, Math.min(viewportHeight - 1, controlRect.top + controlRect.height / 2));
         const hit = document.elementFromPoint(centerX, centerY);
         const controlIsTopmost = Boolean(hit && (hit === control || control.contains(hit)));
-        const footerTextRects = Array.from(footer.querySelectorAll<HTMLElement>('a,button,[role="button"],p,li,h1,h2,h3,h4,span'))
+        const footerTextRects = Array.from(
+          footer.querySelectorAll<HTMLElement>('a,button,[role="button"],p,li,h1,h2,h3,h4,span')
+        )
           .filter((item) => (item.innerText || item.textContent || '').trim().length > 0)
           .flatMap((item) => Array.from(item.getClientRects()))
-          .filter((rect) => rect.width > 0 && rect.height > 0 && rect.right > controlRect.left && rect.left < controlRect.right && rect.bottom > controlRect.top && rect.top < controlRect.bottom);
+          .filter(
+            (rect) =>
+              rect.width > 0 &&
+              rect.height > 0 &&
+              rect.right > controlRect.left &&
+              rect.left < controlRect.right &&
+              rect.bottom > controlRect.top &&
+              rect.top < controlRect.bottom
+          );
         const hidesFooterContent = footerTextRects.some((rect) => {
           const x = (Math.max(rect.left, controlRect.left) + Math.min(rect.right, controlRect.right)) / 2;
           const y = (Math.max(rect.top, controlRect.top) + Math.min(rect.bottom, controlRect.bottom)) / 2;
@@ -1112,114 +1294,152 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       const occludedIndex = elementIndexInStack(stack, occluded);
       return occludingIndex >= 0 && (occludedIndex < 0 || occludingIndex < occludedIndex);
     };
+    const visibleFragments = (element: HTMLElement): DOMRect[] =>
+      Array.from(element.getClientRects()).filter(
+        (rect) =>
+          rect.width > 1 &&
+          rect.height > 1 &&
+          rect.right > 0 &&
+          rect.left < viewportWidth &&
+          rect.bottom > 0 &&
+          rect.top < viewportHeight
+      );
     const measurePair = (first: HTMLElement, second: HTMLElement): OverlapMeasurement | null => {
-      if (!first.isConnected || !second.isConnected || first.contains(second) || second.contains(first)) return null;
+      if (!first.isConnected || !second.isConnected || first.contains(second) || second.contains(first))
+        return null;
       const sameLink = first.closest('a') && first.closest('a') === second.closest('a');
       if (sameLink) return null;
       const headerOccludes = (element: HTMLElement): boolean =>
         Boolean(element.closest('header,[role="banner"],nav,[role="navigation"]'));
-      if (headerOccludes(first) || headerOccludes(second)) return null;
+      if (
+        (headerOccludes(first) || headerOccludes(second)) &&
+        !isPositionedOverlay(first) &&
+        !isPositionedOverlay(second)
+      ) {
+        return null;
+      }
 
-      const firstRect = first.getBoundingClientRect();
-      const secondRect = second.getBoundingClientRect();
-      const left = Math.max(0, firstRect.left, secondRect.left);
-      const right = Math.min(viewportWidth, firstRect.right, secondRect.right);
-      const top = Math.max(0, firstRect.top, secondRect.top);
-      const bottom = Math.min(viewportHeight, firstRect.bottom, secondRect.bottom);
-      const width = Math.max(0, right - left);
-      const height = Math.max(0, bottom - top);
-      const area = width * height;
-      if (area <= 100) return null;
-
-      const firstArea = firstRect.width * firstRect.height;
-      const secondArea = secondRect.width * secondRect.height;
       const firstIsInteractive = first.matches(interactiveSelector);
       const secondIsInteractive = second.matches(interactiveSelector);
       if (!firstIsInteractive && !secondIsInteractive) return null;
+      const measurements: OverlapMeasurement[] = [];
+      for (const firstRect of visibleFragments(first)) {
+        for (const secondRect of visibleFragments(second)) {
+          const left = Math.max(0, firstRect.left, secondRect.left);
+          const right = Math.min(viewportWidth, firstRect.right, secondRect.right);
+          const top = Math.max(0, firstRect.top, secondRect.top);
+          const bottom = Math.min(viewportHeight, firstRect.bottom, secondRect.bottom);
+          const width = Math.max(0, right - left);
+          const height = Math.max(0, bottom - top);
+          const area = width * height;
+          if (area <= 100) continue;
 
-      const insetX = Math.min(2, width / 4);
-      const insetY = Math.min(2, height / 4);
-      const samplePoints = [
-        { x: left + width / 2, y: top + height / 2 },
-        { x: left + insetX, y: top + insetY },
-        { x: right - insetX, y: top + insetY },
-        { x: left + insetX, y: bottom - insetY },
-        { x: right - insetX, y: bottom - insetY }
-      ];
+          const insetX = Math.min(2, width / 4);
+          const insetY = Math.min(2, height / 4);
+          const samplePoints = [
+            { x: left + width / 2, y: top + height / 2 },
+            { x: left + insetX, y: top + insetY },
+            { x: right - insetX, y: top + insetY },
+            { x: left + insetX, y: bottom - insetY },
+            { x: right - insetX, y: bottom - insetY }
+          ];
 
-      const measureVictim = (occluded: HTMLElement, occluding: HTMLElement, rect: DOMRect) => {
-        const blockedSamples = samplePoints.filter((point) => isPaintedAbove(occluding, occluded, point)).length;
-        if (blockedSamples === 0) return null;
-        const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-        const centerInsideIntersection =
-          center.x >= left && center.x <= right && center.y >= top && center.y <= bottom;
-        const centerBlocked = centerInsideIntersection && isPaintedAbove(occluding, occluded, center);
-        const trailingControl = occluded.matches(
-          'select,input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"],input[type="week"],input[type="number"],input[type="search"],input[type="color"]'
-        );
-        const trailingZoneLeft = rect.right - Math.min(32, rect.width * 0.25);
-        const criticalEdgeIntersects = trailingControl && right > trailingZoneLeft && left < rect.right;
-        const criticalPoint = {
-          x: Math.max(left, trailingZoneLeft) + Math.max(0, right - Math.max(left, trailingZoneLeft)) / 2,
-          y: top + height / 2
-        };
-        const criticalEdgeBlocked = Boolean(
-          criticalEdgeIntersects && isPaintedAbove(occluding, occluded, criticalPoint)
-        );
-        const coverage = area / Math.max(1, rect.width * rect.height);
-        const hasActionableImpact =
-          centerBlocked || criticalEdgeBlocked || (coverage >= 0.5 && area >= 300);
-        if (!hasActionableImpact) return null;
-        return {
-          occluded,
-          occluding,
-          coverage,
-          blockedSampleRatio: blockedSamples / samplePoints.length,
-          centerBlocked,
-          criticalEdgeBlocked
-        };
-      };
+          const measureVictim = (occluded: HTMLElement, occluding: HTMLElement, rect: DOMRect) => {
+            const blockedSamples = samplePoints.filter((point) =>
+              isPaintedAbove(occluding, occluded, point)
+            ).length;
+            if (blockedSamples === 0) return null;
+            const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            const centerInsideIntersection =
+              center.x >= left && center.x <= right && center.y >= top && center.y <= bottom;
+            const centerBlocked = centerInsideIntersection && isPaintedAbove(occluding, occluded, center);
+            const trailingControl = occluded.matches(
+              'select,input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"],input[type="week"],input[type="number"],input[type="search"],input[type="color"]'
+            );
+            const trailingZoneLeft = rect.right - Math.min(32, rect.width * 0.25);
+            const criticalEdgeIntersects = trailingControl && right > trailingZoneLeft && left < rect.right;
+            const criticalPoint = {
+              x: Math.max(left, trailingZoneLeft) + Math.max(0, right - Math.max(left, trailingZoneLeft)) / 2,
+              y: top + height / 2
+            };
+            const criticalEdgeBlocked = Boolean(
+              criticalEdgeIntersects && isPaintedAbove(occluding, occluded, criticalPoint)
+            );
+            const coverage = area / Math.max(1, rect.width * rect.height);
+            const fixedOverlayBlocksMaterialArea =
+              isPositionedOverlay(occluding) && coverage >= 0.25 && area >= 300;
+            const hasActionableImpact =
+              centerBlocked ||
+              criticalEdgeBlocked ||
+              (coverage >= 0.5 && area >= 300) ||
+              fixedOverlayBlocksMaterialArea;
+            if (!hasActionableImpact) return null;
+            return {
+              occluded,
+              occluding,
+              coverage,
+              blockedSampleRatio: blockedSamples / samplePoints.length,
+              centerBlocked,
+              criticalEdgeBlocked
+            };
+          };
 
-      const impacts = [
-        firstIsInteractive ? measureVictim(first, second, firstRect) : null,
-        secondIsInteractive ? measureVictim(second, first, secondRect) : null
-      ].filter((impact): impact is NonNullable<typeof impact> => Boolean(impact));
-      if (impacts.length === 0) return null;
-      const impact = impacts.sort((leftImpact, rightImpact) =>
-        Number(rightImpact.centerBlocked) - Number(leftImpact.centerBlocked) ||
-        Number(rightImpact.criticalEdgeBlocked) - Number(leftImpact.criticalEdgeBlocked) ||
-        rightImpact.coverage - leftImpact.coverage
-      )[0];
-      const smallerArea = Math.min(firstArea, secondArea);
-      return {
-        first,
-        second,
-        occluded: impact.occluded,
-        occluding: impact.occluding,
-        area,
-        overlapRatio: smallerArea > 0 ? area / smallerArea : 0,
-        firstCoverage: area / Math.max(1, firstArea),
-        secondCoverage: area / Math.max(1, secondArea),
-        occludedCoverage: impact.coverage,
-        blockedSampleRatio: impact.blockedSampleRatio,
-        centerBlocked: impact.centerBlocked,
-        criticalEdgeBlocked: impact.criticalEdgeBlocked,
-        firstBox: toBox(firstRect),
-        secondBox: toBox(secondRect),
-        overlapBox: {
-          x: Number(left.toFixed(2)),
-          y: Number(top.toFixed(2)),
-          width: Number(width.toFixed(2)),
-          height: Number(height.toFixed(2))
+          const impacts = [
+            firstIsInteractive ? measureVictim(first, second, firstRect) : null,
+            secondIsInteractive ? measureVictim(second, first, secondRect) : null
+          ].filter((impact): impact is NonNullable<typeof impact> => Boolean(impact));
+          if (impacts.length === 0) continue;
+          const impact = impacts.sort(
+            (leftImpact, rightImpact) =>
+              Number(rightImpact.centerBlocked) - Number(leftImpact.centerBlocked) ||
+              Number(rightImpact.criticalEdgeBlocked) - Number(leftImpact.criticalEdgeBlocked) ||
+              rightImpact.coverage - leftImpact.coverage
+          )[0];
+          const firstArea = firstRect.width * firstRect.height;
+          const secondArea = secondRect.width * secondRect.height;
+          const smallerArea = Math.min(firstArea, secondArea);
+          measurements.push({
+            first,
+            second,
+            occluded: impact.occluded,
+            occluding: impact.occluding,
+            area,
+            overlapRatio: smallerArea > 0 ? area / smallerArea : 0,
+            firstCoverage: area / Math.max(1, firstArea),
+            secondCoverage: area / Math.max(1, secondArea),
+            occludedCoverage: impact.coverage,
+            blockedSampleRatio: impact.blockedSampleRatio,
+            centerBlocked: impact.centerBlocked,
+            criticalEdgeBlocked: impact.criticalEdgeBlocked,
+            firstBox: toBox(firstRect),
+            secondBox: toBox(secondRect),
+            overlapBox: {
+              x: Number(left.toFixed(2)),
+              y: Number(top.toFixed(2)),
+              width: Number(width.toFixed(2)),
+              height: Number(height.toFixed(2))
+            }
+          });
         }
-      };
+      }
+
+      return (
+        measurements.sort(
+          (leftMeasurement, rightMeasurement) =>
+            Number(rightMeasurement.centerBlocked) - Number(leftMeasurement.centerBlocked) ||
+            Number(rightMeasurement.criticalEdgeBlocked) - Number(leftMeasurement.criticalEdgeBlocked) ||
+            rightMeasurement.occludedCoverage - leftMeasurement.occludedCoverage ||
+            rightMeasurement.area - leftMeasurement.area
+        )[0] ?? null
+      );
     };
-    const boxDelta = (first: Box, second: Box): number => Math.max(
-      Math.abs(first.x - second.x),
-      Math.abs(first.y - second.y),
-      Math.abs(first.width - second.width),
-      Math.abs(first.height - second.height)
-    );
+    const boxDelta = (first: Box, second: Box): number =>
+      Math.max(
+        Math.abs(first.x - second.x),
+        Math.abs(first.y - second.y),
+        Math.abs(first.width - second.width),
+        Math.abs(first.height - second.height)
+      );
 
     let persistentOverlaps: OverlapMeasurement[] = [];
     for (let i = 0; i < overlapCandidates.length; i += 1) {
@@ -1233,9 +1453,11 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       persistentOverlaps = persistentOverlaps.flatMap((previous) => {
         const current = measurePair(previous.first, previous.second);
         if (!current) return [];
-        const stable = boxDelta(previous.firstBox, current.firstBox) <= 2 &&
+        const stable =
+          boxDelta(previous.firstBox, current.firstBox) <= 2 &&
           boxDelta(previous.secondBox, current.secondBox) <= 2 &&
-          previous.occluded === current.occluded && previous.occluding === current.occluding;
+          previous.occluded === current.occluded &&
+          previous.occluding === current.occluding;
         return stable ? [current] : [];
       });
     }
@@ -1272,9 +1494,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     }
 
     const reportedIconTextAlignment = new Set<string>();
-    const iconTextContainers = Array.from(document.body.querySelectorAll<HTMLElement>(
-      'li,div,p,a,section,article'
-    )).slice(0, 500);
+    const iconTextContainers = Array.from(
+      document.body.querySelectorAll<HTMLElement>('li,div,p,a,section,article')
+    ).slice(0, 500);
     for (const container of iconTextContainers) {
       const containerRect = container.getBoundingClientRect();
       const containerStyle = getComputedStyle(container);
@@ -1286,7 +1508,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         continue;
       }
 
-      const children = Array.from(container.children).filter((child): child is HTMLElement => child instanceof HTMLElement);
+      const children = Array.from(container.children).filter(
+        (child): child is HTMLElement => child instanceof HTMLElement
+      );
       if (children.length < 2 || children.length > 8) continue;
 
       const visibleChildren = children
@@ -1300,23 +1524,26 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
             text: (child.innerText || child.textContent || '').trim()
           };
         })
-        .filter((item) =>
-          item.rect.width > 2 &&
-          item.rect.height > 2 &&
-          item.style.display !== 'none' &&
-          item.style.visibility !== 'hidden' &&
-          Number(item.style.opacity) > 0.01 &&
-          intersectsViewport(item.rect, 8) &&
-          visibleAreaInViewport(item.rect) / Math.max(1, item.rect.width * item.rect.height) >= 0.15 &&
-          !isFloatingUtility(item.element) &&
-          !isDynamicUi(item.element)
+        .filter(
+          (item) =>
+            item.rect.width > 2 &&
+            item.rect.height > 2 &&
+            item.style.display !== 'none' &&
+            item.style.visibility !== 'hidden' &&
+            Number(item.style.opacity) > 0.01 &&
+            intersectsViewport(item.rect, 8) &&
+            visibleAreaInViewport(item.rect) / Math.max(1, item.rect.width * item.rect.height) >= 0.15 &&
+            !isFloatingUtility(item.element) &&
+            !isDynamicUi(item.element)
         );
       if (visibleChildren.length < 2) continue;
 
       const iconCandidates = visibleChildren.filter(({ element, rect, text }) => {
         const iconLike =
           element.matches('img,svg,i,[class*="icon" i],[class*="fa-" i],[class*="fa " i]') ||
-          Boolean(element.querySelector(':scope > img,:scope > svg,:scope > i,[class*="icon" i],[class*="fa-" i]')) ||
+          Boolean(
+            element.querySelector(':scope > img,:scope > svg,:scope > i,[class*="icon" i],[class*="fa-" i]')
+          ) ||
           /^[\uE000-\uF8FF\s]+$/.test(text);
         return iconLike && rect.width <= 96 && rect.height <= 96;
       });
@@ -1332,7 +1559,10 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
             Math.abs(candidate.rect.left - icon.rect.right),
             Math.abs(icon.rect.left - candidate.rect.right)
           );
-          const yOverlap = Math.max(0, Math.min(icon.rect.bottom, candidate.rect.bottom) - Math.max(icon.rect.top, candidate.rect.top));
+          const yOverlap = Math.max(
+            0,
+            Math.min(icon.rect.bottom, candidate.rect.bottom) - Math.max(icon.rect.top, candidate.rect.top)
+          );
           const horizontalPair =
             (icon.rect.right <= candidate.rect.left + 24 || candidate.rect.right <= icon.rect.left + 24) &&
             horizontalGap <= Math.max(80, containerRect.width * 0.35);
@@ -1377,16 +1607,22 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     };
     const groupRows = (items: LayoutItem[]): LayoutItem[][] => {
       const rows: LayoutItem[][] = [];
-      for (const item of [...items].sort((left, right) => left.box.top - right.box.top || left.box.left - right.box.left)) {
-        const row = rows.find((candidate) => Math.abs(median(candidate.map((member) => member.box.top)) - item.box.top) <= 8);
+      for (const item of [...items].sort(
+        (left, right) => left.box.top - right.box.top || left.box.left - right.box.left
+      )) {
+        const row = rows.find(
+          (candidate) => Math.abs(median(candidate.map((member) => member.box.top)) - item.box.top) <= 8
+        );
         if (row) row.push(item);
         else rows.push([item]);
       }
       return rows.map((row) => row.sort((left, right) => left.box.left - right.box.left));
     };
-    const layoutContainers = Array.from(document.body.querySelectorAll<HTMLElement>(
-      'main,section,ul,ol,[role="list"],[class*="grid"],[class*="cards"],[class*="tiles"],[class*="products"]'
-    )).slice(0, 200);
+    const layoutContainers = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        'main,section,ul,ol,[role="list"],[class*="grid"],[class*="cards"],[class*="tiles"],[class*="products"]'
+      )
+    ).slice(0, 200);
     const reportedLayoutDefects = new Set<string>();
 
     const isInsideStructuralLandmark = (element: HTMLElement): boolean =>
@@ -1395,7 +1631,12 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       String(element.className || '')
         .split(/\s+/)
         .filter(Boolean)
-        .filter((name) => !/^(?:col-span-|row-span-|order-|basis-|grow|shrink|w-|h-|min-|max-|p[trblxy]?-|m[trblxy]?-|gap-|mt-|mb-|ml-|mr-|pt-|pb-|pl-|pr-)/i.test(name))
+        .filter(
+          (name) =>
+            !/^(?:col-span-|row-span-|order-|basis-|grow|shrink|w-|h-|min-|max-|p[trblxy]?-|m[trblxy]?-|gap-|mt-|mb-|ml-|mr-|pt-|pb-|pl-|pr-)/i.test(
+              name
+            )
+        )
         .sort()
         .join(' ');
     const hasSimilarDomSignature = (left: HTMLElement, right: HTMLElement): boolean => {
@@ -1437,7 +1678,8 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
               width: rect.width,
               height: rect.height
             },
-            visible: rect.width > 20 && rect.height > 20 && style.display !== 'none' && style.visibility !== 'hidden'
+            visible:
+              rect.width > 20 && rect.height > 20 && style.display !== 'none' && style.visibility !== 'hidden'
           };
         })
         .filter((item) => item.visible)
@@ -1475,7 +1717,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
           }
         }
 
-        const horizontalGaps = row.slice(1).map((item, itemIndex) => item.box.left - row[itemIndex].box.right);
+        const horizontalGaps = row
+          .slice(1)
+          .map((item, itemIndex) => item.box.left - row[itemIndex].box.right);
         if (horizontalGaps.length >= 2) {
           const gapSpread = Math.max(...horizontalGaps) - Math.min(...horizontalGaps);
           const typicalGap = Math.max(1, median(horizontalGaps));
@@ -1502,9 +1746,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       const comparableRows = rows.filter((row) => row.length === rows[0]?.length && row.length >= 2);
       if (comparableRows.length >= 2) {
         const expectedColumns = comparableRows[0].map((item) => item.box.left);
-        const deviations = comparableRows.slice(1).flatMap((row) =>
-          row.map((item, column) => Math.abs(item.box.left - expectedColumns[column]))
-        );
+        const deviations = comparableRows
+          .slice(1)
+          .flatMap((row) => row.map((item, column) => Math.abs(item.box.left - expectedColumns[column])));
         const maximumDeviation = Math.max(0, ...deviations);
         if (maximumDeviation > 10) {
           const key = `alignment|${containerSelector}`;
@@ -1516,7 +1760,9 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
               description: 'Repeated grid or card rows do not align to consistent column edges.',
               details: {
                 rowItemSelectors: comparableRows.map((row) => row.map((item) => item.selector)),
-                columnLeftEdges: comparableRows.map((row) => row.map((item) => Number(item.box.left.toFixed(1)))),
+                columnLeftEdges: comparableRows.map((row) =>
+                  row.map((item) => Number(item.box.left.toFixed(1)))
+                ),
                 maximumDeviation: Number(maximumDeviation.toFixed(1)),
                 allowedDeviation: 10
               }
@@ -1531,7 +1777,10 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
           return Math.min(...row.map((item) => item.box.top)) - previousBottom;
         });
         const gapSpread = Math.max(...verticalGaps) - Math.min(...verticalGaps);
-        if (Math.min(...verticalGaps) >= 0 && gapSpread > Math.max(8, Math.max(1, median(verticalGaps)) * 0.35)) {
+        if (
+          Math.min(...verticalGaps) >= 0 &&
+          gapSpread > Math.max(8, Math.max(1, median(verticalGaps)) * 0.35)
+        ) {
           const key = `vertical-spacing|${containerSelector}`;
           if (!reportedLayoutDefects.has(key)) {
             reportedLayoutDefects.add(key);
@@ -1551,9 +1800,11 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
 
     const forms = Array.from(document.querySelectorAll<HTMLElement>('form, [role="form"]')).slice(0, 50);
     for (const form of forms) {
-      const controls = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-        'input:not([type="hidden"]),select,textarea'
-      )).slice(0, 100);
+      const controls = Array.from(
+        form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          'input:not([type="hidden"]),select,textarea'
+        )
+      ).slice(0, 100);
       for (const control of controls) {
         if (control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type)) continue;
         const controlRect = control.getBoundingClientRect();
@@ -1565,27 +1816,30 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
         if (!label) continue;
         const labelRect = label.getBoundingClientRect();
         if (labelRect.width <= 1 || labelRect.height <= 1) continue;
-        const isFloatingPattern = Boolean(label.closest('[class*="floating"], [class*="float-label"], [class*="form-floating"]'));
+        const isFloatingPattern = Boolean(
+          label.closest('[class*="floating"], [class*="float-label"], [class*="form-floating"]')
+        );
         if (isFloatingPattern) continue;
 
-        const sharedParentStyle = label.parentElement === control.parentElement && label.parentElement
-          ? getComputedStyle(label.parentElement)
-          : null;
+        const sharedParentStyle =
+          label.parentElement === control.parentElement && label.parentElement
+            ? getComputedStyle(label.parentElement)
+            : null;
         const horizontalLayoutIntent = Boolean(
-          sharedParentStyle?.display.includes('flex') &&
-          !sharedParentStyle.flexDirection.startsWith('column')
+          sharedParentStyle?.display.includes('flex') && !sharedParentStyle.flexDirection.startsWith('column')
         );
-        const horizontalPair = horizontalLayoutIntent || (
-          labelRect.right <= controlRect.left + 4 &&
-          Math.min(labelRect.bottom, controlRect.bottom) - Math.max(labelRect.top, controlRect.top) > 0
-        );
+        const horizontalPair =
+          horizontalLayoutIntent ||
+          (labelRect.right <= controlRect.left + 4 &&
+            Math.min(labelRect.bottom, controlRect.bottom) - Math.max(labelRect.top, controlRect.top) > 0);
         const verticalPair = !horizontalPair && labelRect.bottom <= controlRect.top + 4;
-        const centerDelta = Math.abs((labelRect.top + labelRect.bottom) / 2 - (controlRect.top + controlRect.bottom) / 2);
+        const centerDelta = Math.abs(
+          (labelRect.top + labelRect.bottom) / 2 - (controlRect.top + controlRect.bottom) / 2
+        );
         const leftDelta = Math.abs(labelRect.left - controlRect.left);
         const horizontalTolerance = Math.max(8, Math.min(labelRect.height, controlRect.height) * 0.3);
         const misaligned =
-          (horizontalPair && centerDelta > horizontalTolerance) ||
-          (verticalPair && leftDelta > 12);
+          (horizontalPair && centerDelta > horizontalTolerance) || (verticalPair && leftDelta > 12);
         if (!misaligned) continue;
 
         defects.push({
@@ -1617,12 +1871,14 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     }
 
     const uniqueDefects = new Map<string, Defect>();
-    for (const defect of defects) uniqueDefects.set(`${defect.type}|${defect.selector}|${defect.description}`, defect);
+    for (const defect of defects)
+      uniqueDefects.set(`${defect.type}|${defect.selector}|${defect.description}`, defect);
     return Array.from(uniqueDefects.values()).slice(0, 120);
   }, viewportName);
-  const domDefects = detectedDomDefects.filter((defect) =>
-    defect.type !== 'Excessive Responsive Whitespace' ||
-    !knownResponsiveWhitespaceFalsePositives.includes(defect.selector)
+  const domDefects = detectedDomDefects.filter(
+    (defect) =>
+      defect.type !== 'Excessive Responsive Whitespace' ||
+      !knownResponsiveWhitespaceFalsePositives.includes(defect.selector)
   );
 
   if (!/^(?:Mobile|iPad Pro)\b/i.test(viewportName ?? '')) return domDefects;
@@ -1691,16 +1947,20 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
     const hasVisibleContent = await frame.evaluate(() => {
       const body = document.body;
       if (!body || (body.innerText || '').trim()) return Boolean(body);
-      return Array.from(body.querySelectorAll(
-        'img,svg,video,canvas,a,button,input,select,textarea,[role="img"],[role="button"]'
-      )).some((element) => {
+      return Array.from(
+        body.querySelectorAll(
+          'img,svg,video,canvas,a,button,input,select,textarea,[role="img"],[role="button"]'
+        )
+      ).some((element) => {
         const rect = element.getBoundingClientRect();
         const style = getComputedStyle(element);
-        return rect.width > 2 &&
+        return (
+          rect.width > 2 &&
           rect.height > 2 &&
           style.display !== 'none' &&
           style.visibility !== 'hidden' &&
-          Number(style.opacity) > 0.01;
+          Number(style.opacity) > 0.01
+        );
       });
     });
     if (hasVisibleContent) continue;
@@ -1709,10 +1969,11 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       type: 'Excessive Responsive Whitespace',
       selector: frameDetails.selector,
       description: 'A large embedded frame is visually empty at this responsive viewport.',
-      severity: frameDetails.height >= frameDetails.viewportHeight * 0.45 ||
+      severity:
+        frameDetails.height >= frameDetails.viewportHeight * 0.45 ||
         frameDetails.frameArea >= frameDetails.viewportArea * 0.3
-        ? 'High'
-        : 'Medium',
+          ? 'High'
+          : 'Medium',
       details: {
         width: Number(frameDetails.width.toFixed(1)),
         height: Number(frameDetails.height.toFixed(1)),

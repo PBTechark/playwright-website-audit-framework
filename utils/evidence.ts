@@ -342,47 +342,72 @@ export class EvidenceManager {
         };
         if (!isRendered(affected) || !isRendered(occluding)) return false;
 
-        const affectedRect = affected.getBoundingClientRect();
-        const occludingRect = occluding.getBoundingClientRect();
-        const left = Math.max(0, affectedRect.left, occludingRect.left);
-        const right = Math.min(document.documentElement.clientWidth, affectedRect.right, occludingRect.right);
-        const top = Math.max(0, affectedRect.top, occludingRect.top);
-        const bottom = Math.min(window.innerHeight, affectedRect.bottom, occludingRect.bottom);
-        const width = Math.max(0, right - left);
-        const height = Math.max(0, bottom - top);
-        const area = width * height;
-        if (area <= 100) return false;
-
         const isOccludingAbove = (x: number, y: number): boolean => {
           const stack = document.elementsFromPoint(x, y);
           const affectedIndex = stack.findIndex((element) => element === affected || affected.contains(element));
           const occludingIndex = stack.findIndex((element) => element === occluding || occluding.contains(element));
           return affectedIndex >= 0 && occludingIndex >= 0 && occludingIndex < affectedIndex;
         };
-        const insetX = Math.min(2, width / 4);
-        const insetY = Math.min(2, height / 4);
-        const samplePoints = [
-          { x: left + width / 2, y: top + height / 2 },
-          { x: left + insetX, y: top + insetY },
-          { x: right - insetX, y: top + insetY },
-          { x: left + insetX, y: bottom - insetY },
-          { x: right - insetX, y: bottom - insetY }
-        ];
-        const blockedSamples = samplePoints.filter((point) => isOccludingAbove(point.x, point.y)).length;
-        const center = { x: affectedRect.left + affectedRect.width / 2, y: affectedRect.top + affectedRect.height / 2 };
-        const centerBlocked = center.x >= left && center.x <= right &&
-          center.y >= top && center.y <= bottom && isOccludingAbove(center.x, center.y);
-        const criticalControl = affected.matches(
-          'select,input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"],input[type="week"],input[type="number"],input[type="search"],input[type="color"]'
+        const viewportWidth = document.documentElement.clientWidth;
+        const viewportHeight = window.innerHeight;
+        const affectedFragments = Array.from(affected.getClientRects()).filter((rect) =>
+          rect.width > 1 &&
+          rect.height > 1 &&
+          rect.right > 0 &&
+          rect.left < viewportWidth &&
+          rect.bottom > 0 &&
+          rect.top < viewportHeight
         );
-        const criticalLeft = affectedRect.right - Math.min(32, affectedRect.width * 0.25);
-        const criticalAreaLeft = Math.max(left, criticalLeft);
-        const criticalPoint = { x: criticalAreaLeft + Math.max(0, right - criticalAreaLeft) / 2, y: top + height / 2 };
-        const criticalEdgeBlocked = criticalControl && right > criticalLeft && left < affectedRect.right &&
-          isOccludingAbove(criticalPoint.x, criticalPoint.y);
-        const coverage = area / Math.max(1, affectedRect.width * affectedRect.height);
+        const occludingFragments = Array.from(occluding.getClientRects()).filter((rect) =>
+          rect.width > 1 &&
+          rect.height > 1 &&
+          rect.right > 0 &&
+          rect.left < viewportWidth &&
+          rect.bottom > 0 &&
+          rect.top < viewportHeight
+        );
 
-        return centerBlocked || criticalEdgeBlocked || (coverage >= 0.5 && area >= 300 && blockedSamples > 0);
+        for (const affectedRect of affectedFragments) {
+          for (const occludingRect of occludingFragments) {
+            const left = Math.max(0, affectedRect.left, occludingRect.left);
+            const right = Math.min(viewportWidth, affectedRect.right, occludingRect.right);
+            const top = Math.max(0, affectedRect.top, occludingRect.top);
+            const bottom = Math.min(viewportHeight, affectedRect.bottom, occludingRect.bottom);
+            const width = Math.max(0, right - left);
+            const height = Math.max(0, bottom - top);
+            const area = width * height;
+            if (area <= 100) continue;
+
+            const insetX = Math.min(2, width / 4);
+            const insetY = Math.min(2, height / 4);
+            const samplePoints = [
+              { x: left + width / 2, y: top + height / 2 },
+              { x: left + insetX, y: top + insetY },
+              { x: right - insetX, y: top + insetY },
+              { x: left + insetX, y: bottom - insetY },
+              { x: right - insetX, y: bottom - insetY }
+            ];
+            const blockedSamples = samplePoints.filter((point) => isOccludingAbove(point.x, point.y)).length;
+            const center = { x: affectedRect.left + affectedRect.width / 2, y: affectedRect.top + affectedRect.height / 2 };
+            const centerBlocked = center.x >= left && center.x <= right &&
+              center.y >= top && center.y <= bottom && isOccludingAbove(center.x, center.y);
+            const criticalControl = affected.matches(
+              'select,input[type="date"],input[type="time"],input[type="datetime-local"],input[type="month"],input[type="week"],input[type="number"],input[type="search"],input[type="color"]'
+            );
+            const criticalLeft = affectedRect.right - Math.min(32, affectedRect.width * 0.25);
+            const criticalAreaLeft = Math.max(left, criticalLeft);
+            const criticalPoint = { x: criticalAreaLeft + Math.max(0, right - criticalAreaLeft) / 2, y: top + height / 2 };
+            const criticalEdgeBlocked = criticalControl && right > criticalLeft && left < affectedRect.right &&
+              isOccludingAbove(criticalPoint.x, criticalPoint.y);
+            const coverage = area / Math.max(1, affectedRect.width * affectedRect.height);
+
+            if (centerBlocked || criticalEdgeBlocked || (coverage >= 0.5 && area >= 300 && blockedSamples > 0)) {
+              return true;
+            }
+          }
+        }
+
+        return false;
       },
       { affectedCss: affectedSelector, occludingCss: occludingSelector }
     );
