@@ -1144,9 +1144,17 @@ export async function detectDomDefects(page: Page, viewportName?: string): Promi
       )
       .slice(0, 250);
 
-    const footer = document.querySelector<HTMLElement>(
+    const footerCandidates = Array.from(document.querySelectorAll<HTMLElement>(
       'footer, [role="contentinfo"], #footer, .site-footer, .page-footer, [class*="footer" i], [id*="footer" i]'
-    );
+    )).filter((element) => element !== document.body && element !== document.documentElement);
+    const footerPriority = (element: HTMLElement): number => {
+      if (element.matches('footer, [role="contentinfo"]')) return 0;
+      if (element.matches('#footer, .site-footer, .page-footer')) return 1;
+      return 2;
+    };
+    const footer = footerCandidates.sort((first, second) =>
+      footerPriority(first) - footerPriority(second)
+    )[0];
     if (footer) {
       const footerRect = footer.getBoundingClientRect();
       const documentHeight = Math.max(

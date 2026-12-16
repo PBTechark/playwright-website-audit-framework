@@ -138,6 +138,9 @@ export class LinkValidator {
     });
     for (const finding of verifiedLinks) {
       findings.push(finding);
+      // Hidden anchors remain in diagnostics, but cannot create customer-facing
+      // link bugs because users cannot see or activate them.
+      if (!finding.sourceVisible && finding.linkType !== 'logo') continue;
       if ((finding.statusCode && finding.statusCode >= 400) || finding.failureType) {
         const shot = finding.selector && finding.sourceVisible
           ? await evidence.captureElementDiagnostic(

@@ -299,6 +299,18 @@ LAYOUT_PERSISTENCE_MS=500
 LAYOUT_STABILITY_WINDOW_MS=750
 ```
 
+### Reuse an approved browser session
+
+Some sites grant access to a browser only after a human verification step. Run
+`npm run auth:save -- https://your-site.example/`. A visible Playwright browser opens;
+complete the site's normal verification there, return to the terminal, and press Enter to save the
+session to `test-data/audit-storage-state.json`. The crawler, audit browser, and API link checks will
+then use the saved cookies and local storage. To use a different path, set
+`AUDIT_STORAGE_STATE=path/to/state.json` in `.env`; restart the dashboard/backend if you change
+that setting while it is running. Session files are credentials: keep them private, do not
+commit or share them, and regenerate them when the site expires the session. The runner does not
+solve or bypass verification challenges.
+
 The CSV supports `name,url,enabled,maxPages,maxDepth`. Blank `name` values are generated from the hostname. Blank `maxPages` and `maxDepth` values fall back to `.env`. Rows with `enabled=false` are skipped.
 
 For every target, the framework stays on the same domain, removes duplicate URLs, handles redirects, and skips unsafe or irrelevant URLs such as logout, mailto, tel, JavaScript, checkout, delete, and remove links.

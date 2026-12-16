@@ -394,6 +394,30 @@ test('confirms API link failures in the browser and does not report a hidden but
   }
 });
 
+test('keeps hidden failing social-share links as diagnostics without reporting a customer-facing bug', async ({ page, request }) => {
+  const server = createServer((_incoming, response) => {
+    response.writeHead(403, { 'content-type': 'text/html' });
+    response.end('Forbidden');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const api = request;
+
+  try {
+    await page.setContent(`<div class="sharing-hidden" style="display:none"><a href="${origin}/share?via=x"><span hidden>Share on X</span>X</a></div>`);
+    await withIsolatedLinkCache(async () => {
+      const result = await new LinkValidator(api, origin).validate(page, `${origin}/source`, 'Desktop');
+      expect(result.findings).toEqual([
+        expect.objectContaining({ statusCode: 403, sourceVisible: false, failureType: expect.any(String) })
+      ]);
+      expect(result.issues.filter((issue) => issue.description.includes('Internal link has a failure'))).toHaveLength(0);
+    });
+  } finally {
+    await api.dispose();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test('does not reuse cached 4xx responses after the destination recovers', async ({ page }) => {
   await withIsolatedLinkCache(async () => {
     let apiHits = 0;

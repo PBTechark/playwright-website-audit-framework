@@ -32,6 +32,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: auditConfig.traceMode,
     video: auditConfig.videoMode,
+    storageState: auditConfig.storageStatePath,
     ignoreHTTPSErrors: true
   },
   outputDir: auditConfig.traceDir,

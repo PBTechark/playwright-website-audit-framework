@@ -78,13 +78,25 @@ function countIssues(result: AuditResult): number {
   return new Set(result.issues.filter((issue) => issue.severity !== 'Suggestion').map((issue) => issueKey(issue, result))).size;
 }
 
+const severityRank: Record<AuditIssue['severity'], number> = {
+  Critical: 0,
+  High: 1,
+  Medium: 2,
+  Low: 3,
+  Suggestion: 4
+};
+
 function countSuggestions(result: AuditResult): number {
   return new Set(result.issues.filter((issue) => issue.severity === 'Suggestion').map((issue) => issueKey(issue, result))).size;
 }
 
 export function buildSummary(results: AuditResult[], viewports: string[], healthScore: number | null): AuditSummary {
   const issues = new Map<string, AuditIssue['severity']>();
-  for (const result of results) for (const issue of result.issues) issues.set(issueKey(issue, result), issue.severity);
+  for (const result of results) for (const issue of result.issues) {
+    const key = issueKey(issue, result);
+    const previous = issues.get(key);
+    if (!previous || severityRank[issue.severity] < severityRank[previous]) issues.set(key, issue.severity);
+  }
   const severities = [...issues.values()];
   const bugs = severities.filter((severity) => severity !== 'Suggestion');
   const count = (severity: AuditIssue['severity']) => bugs.filter((value) => value === severity).length;

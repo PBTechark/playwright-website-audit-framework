@@ -41,6 +41,19 @@ export class ComponentAssertionAudit {
         const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
         return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && Number(s.opacity) > 0;
       };
+      // Generic component checks must distinguish "rendered below the fold" from
+      // "missing/hidden". FooterValidator owns viewport visibility and performs
+      // the explicit scroll-to-footer validation separately.
+      const rendered = (el: HTMLElement) => {
+        let current: HTMLElement | null = el;
+        while (current) {
+          const style = getComputedStyle(current);
+          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) <= 0) return false;
+          current = current.parentElement;
+        }
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
       const ignoredOverlay = (el: HTMLElement) => Boolean(el.closest([
         '[data-audit-ignore-visual]',
         '[class*="userway" i]',
@@ -198,10 +211,11 @@ export class ComponentAssertionAudit {
 
       const overflow = visibleOverflowElement();
       add('Layout','Horizontal scrolling',!hasVisibleHorizontalScroll() || !overflow,'High','No user-visible content forces horizontal scrolling',`scrollWidth=${document.documentElement.scrollWidth}, clientWidth=${document.documentElement.clientWidth}, overflowing=${overflow ? selector(overflow) : 'none'}`,'No customer-visible horizontal scrolling detected.','Visible page content creates horizontal scrolling.','Fix fixed-width or off-screen content that users can actually see.',overflow);
-      const footer = document.querySelector<HTMLElement>(
+      const footerCandidates = Array.from(document.querySelectorAll<HTMLElement>(
         'footer,[role="contentinfo"],#footer,.site-footer,.page-footer,[class*="footer" i],[id*="footer" i]'
-      );
-      add('Footer','Footer visibility',Boolean(footer && visible(footer)),'Medium','A visible footer',footer ? `visible=${visible(footer)}` : 'No footer found','Footer is visible.','Footer is missing or hidden.','Provide a visible contentinfo/footer region.',footer ?? undefined);
+      ));
+      const footer = footerCandidates.find(rendered);
+      add('Footer','Footer visibility',Boolean(footer),'Medium','A rendered footer',footerCandidates.length > 0 ? `rendered=${Boolean(footer)}; candidates=${footerCandidates.length}` : 'No footer found','Footer is rendered in the document.','Footer is missing or hidden.','Provide a visible contentinfo/footer region.',footer ?? footerCandidates[0]);
       return out;
     }, { nameFailures: buttonNameFailures, buttonNameSeverity });
 

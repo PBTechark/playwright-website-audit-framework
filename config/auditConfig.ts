@@ -1,4 +1,5 @@
 import path from 'path';
+import fs from 'fs';
 import dotenv from 'dotenv';
 import { Severity, ViewportProfile } from '../utils/types';
 
@@ -73,6 +74,16 @@ export const viewportProjects: ViewportProfile[] = [
 
 export const auditConfig = {
   rootDir,
+  // Optional authenticated browser state for sites that require a previously verified session.
+  storageStatePath: (() => {
+    const configuredPath = process.env.AUDIT_STORAGE_STATE?.trim();
+    const candidate = configuredPath
+      ? path.resolve(rootDir, configuredPath)
+      : path.join(rootDir, 'test-data', 'audit-storage-state.json');
+    // An unset optional path should not break ordinary audits, but a configured missing file
+    // should fail clearly when Playwright attempts to load it.
+    return configuredPath || fs.existsSync(candidate) ? candidate : undefined;
+  })(),
   targetsCsvPath: path.resolve(rootDir, process.env.TARGETS_CSV ?? path.join('test-data', 'audit-targets.csv')),
   defaultMaxPages: numberFromEnv('MAX_PAGES', 75),
   defaultMaxDepth: numberFromEnv('MAX_DEPTH', 4),

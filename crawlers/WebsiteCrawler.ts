@@ -32,7 +32,10 @@ export class WebsiteCrawler {
     const queue: QueueItem[] = [{ url: this.baseUrl, depth: 0, source: 'base-url' }];
     const sitemapUrls = await this.discoverSitemapUrls();
 
-    const context = await this.browser.newContext({ ignoreHTTPSErrors: true });
+    const context = await this.browser.newContext({
+      ignoreHTTPSErrors: true,
+      storageState: auditConfig.storageStatePath
+    });
     const page = await context.newPage();
 
     while (queue.length > 0 && discovered.size < this.target.maxPages) {

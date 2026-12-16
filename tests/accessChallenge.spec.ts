@@ -38,6 +38,24 @@ test('detects a challenge page by its title when the URL is not branded', async 
     .toMatchObject({ detectedBy: ['challenge-title'] });
 });
 
+test('detects a bot protection page titled "Just a moment..." with HTTP 403', async ({ page }) => {
+  await page.route('https://audit.test/location', async (route) => {
+    await route.fulfill({
+      status: 403,
+      contentType: 'text/html',
+      body: '<title>Just a moment...</title><main>Enable JavaScript and cookies to continue.</main>'
+    });
+  });
+  const response = await page.goto('https://audit.test/location');
+
+  await expect.poll(() => detectAccessChallenge(page, response?.status())).toMatchObject({
+    finalUrl: 'https://audit.test/location',
+    title: 'Just a moment...',
+    status: 403,
+    detectedBy: expect.arrayContaining(['challenge-title', 'challenge-content'])
+  });
+});
+
 test('does not classify a normal page as an access challenge', async ({ page }) => {
   await page.route('https://audit.test/normal', async (route) => {
     await route.fulfill({

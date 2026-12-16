@@ -12,6 +12,8 @@ allure-report/
 test-results/
 playwright-report/
 test-data/page-inventory.json
+*.storage-state.json
+test-data/audit-storage-state.json
 
 # Dashboard backend audit history (reports, screenshots, logs per audit)
 backend/data/

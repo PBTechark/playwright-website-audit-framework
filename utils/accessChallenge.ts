@@ -21,11 +21,15 @@ export async function detectAccessChallenge(
   if (/\/\.well-known\/sgcaptcha(?:\/|$)/i.test(new URL(pageState.url).pathname)) {
     detectedBy.push('challenge-url');
   }
-  if (/robot challenge|security challenge|checking (?:the )?site connection security/i.test(pageState.title)) {
+  if (
+    /robot challenge|security challenge|checking (?:the )?site connection security|just a moment(?:\.\.\.)?/i.test(
+      pageState.title
+    )
+  ) {
     detectedBy.push('challenge-title');
   }
   if (
-    /checking (?:the )?site connection security|captcha verification failed|complete (?:the )?security check/i.test(
+    /checking (?:the )?site connection security|captcha verification failed|complete (?:the )?security check|verify you are human|enable javascript and cookies to continue/i.test(
       pageState.text
     )
   ) {

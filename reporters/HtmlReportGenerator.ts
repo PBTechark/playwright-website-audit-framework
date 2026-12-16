@@ -23,7 +23,11 @@ export class HtmlReportGenerator {
 
     writeJsonFile(path.join(auditConfig.reportsDir, 'website-audit-report.json'), {
       summary: batchSummary,
-      results: validResults
+      results: validResults,
+      groupedIssues: this.groupIssues(allIssues).map((findings) => ({
+        issue: findings[0],
+        findings
+      }))
     });
     this.writeExcelReport(auditConfig.reportsDir, 'website-audit-report.xls', validResults, allIssues, batchSummary, runId);
     this.writeBatchSummary(validResults);
@@ -117,7 +121,11 @@ export class HtmlReportGenerator {
 
       writeJsonFile(path.join(targetDir, 'website-audit-report.json'), {
         summary: targetSummary,
-        results: targetResults
+        results: targetResults,
+        groupedIssues: this.groupIssues(targetIssues).map((findings) => ({
+          issue: findings[0],
+          findings
+        }))
       });
       this.writeExcelReport(targetDir, 'website-audit-report.xls', targetResults, targetIssues, targetSummary, runId);
       this.writeReport(

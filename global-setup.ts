@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { chromium, request } from '@playwright/test';
 import { auditConfig } from './config/auditConfig';
 import { WebsiteCrawler } from './crawlers/WebsiteCrawler';
@@ -30,8 +31,16 @@ async function globalSetup(): Promise<void> {
 
   const targets = readAuditTargets();
   logger.info(`Starting website discovery for ${targets.length} enabled CSV target(s)`);
+  logger.info(
+    auditConfig.storageStatePath
+      ? `Using saved browser session from ${path.relative(auditConfig.rootDir, auditConfig.storageStatePath)}`
+      : 'No saved browser session found; browser contexts will start without site cookies.'
+  );
   const browser = await chromium.launch();
-  const api = await request.newContext({ ignoreHTTPSErrors: true });
+  const api = await request.newContext({
+    ignoreHTTPSErrors: true,
+    storageState: auditConfig.storageStatePath
+  });
   try {
     // Sites are independent (each crawler has its own browser context), so crawl one per core.
     const perTarget = await mapWithConcurrency(targets, auditConfig.crawlConcurrency, (target) => {
