@@ -1,0 +1,140 @@
+{\rtf1\ansi\deff0{\fonttbl{\f0 Aptos;}{\f1 Consolas;}}\viewkind4\uc1
+\pard\qc\b\fs34 Playwright Website Audit Framework\par
+\pard\qc\b0\fs27 Current Capability, Investment and Delivery Report\par
+\pard\qc\fs20 Prepared for Management | Repository assessment: 28 December 2026\par
+\pard\sa240\par
+\pard\b\fs28 1. Executive management summary\par
+\pard\b0\fs22 The Playwright Website Audit Framework is a modular TypeScript quality-engineering platform designed to inspect websites without page-specific page objects. It accepts website targets from CSV, discovers pages through rendered links and sitemaps, executes a broad browser audit across configured viewport profiles, records actionable findings and supporting evidence, and publishes consolidated reports for engineering review and CI/CD use.\par
+\pard\sa120 It has progressed beyond a basic smoke-test suite. It includes a crawler, dynamic page inventory, browser-signal collection, DOM/layout defect detection, accessibility and SEO audits, performance metrics, specialized component validators, severity and quality gates, duplicate grouping, evidence management, historical reporting, dashboard publication and CI workflow support.\par
+\pard\sa120 Its present value is automated audit coverage and evidence-led triage. Its present limitation is that it remains a heuristic inspection system rather than a fully validated replacement for manual QA. It does not currently have a manually labelled accuracy dataset, complete interaction-state exploration, verified CMS/framework compatibility matrix, or production-scale benchmark.\par
+\pard\sa180\b Overall position: READY FOR CONTROLLED AUTOMATED AUDITS AND REGRESSION MONITORING; NOT YET ACCURACY-PROVEN AS A COMPLETE WEBSITE QA REPLACEMENT.\par
+\pard\sa240\par
+\pard\b\fs28 2. Investment delivered to date\par
+\pard\b0\fs22 The repository demonstrates sustained implementation across the following areas:\par
+\pard\li360 • Playwright Test Runner configuration with browser projects, retries, workers, global setup and teardown, trace/video controls and multiple reporters.\par
+\pard\li360 • Strong modular separation: audits, validators, crawlers, fixtures, pages, utilities, reporters, test data, baseline, screenshots, traces, logs and reports.\par
+\pard\li360 • Generic-page execution model that avoids creating a page object for each website page.\par
+\pard\li360 • Automatic website discovery with same-domain safeguards, URL normalization, duplicate suppression, sitemap parsing and crawl limits.\par
+\pard\li360 • Automated visual, responsive, accessibility, SEO, performance, technical, deployment, security, content-integrity, search/filter, link, image, video, form, header, footer, button, popup and context-menu coverage.\par
+\pard\li360 • Evidence-rich output: screenshots, annotated defect crops, JSON records, HTML reports, Excel-compatible reports, Allure results, logs, optional traces and run history.\par
+\pard\li360 • CI/CD workflow with pull-request, manual and nightly schedules, artifact upload and optional GitHub Pages dashboard publishing.\par
+\pard\li360 • Existing historical execution evidence: 47 JSON report files and 58 screenshots were present during review.\par
+\pard\sa240\par
+\pard\b\fs28 3. Technical architecture and execution flow\par
+\pard\b0\fs22\b Core stack\b0\par
+\pard\li360 • Node.js >=18.18 and TypeScript.\par
+\pard\li360 • Playwright Test Runner and browser projects.\par
+\pard\li360 • Axe Core through @axe-core/playwright.\par
+\pard\li360 • CSV parsing, XML sitemap parsing and dotenv configuration.\par
+\pard\li360 • Allure, custom HTML/JSON/XLS reporting, ESLint and Prettier.\par
+\pard\sa120\b Execution flow\b0\par
+\pard\li360 1. Global setup prepares the audit run and target inventory.\par
+\pard\li360 2. WebsiteCrawler visits the base URL, discovers sitemap and page links, follows internal pages and records inventory.\par
+\pard\li360 3. website-audit.spec.ts dynamically creates audit work from inventory and viewport projects.\par
+\pard\li360 4. Browser signals collect console, JavaScript and network activity.\par
+\pard\li360 5. Audits and validators run against each page and viewport.\par
+\pard\li360 6. Screenshots, checks, findings, metrics and evidence are written as raw JSON and attachments.\par
+\pard\li360 7. HtmlReportGenerator consolidates results, groups findings, creates history and writes combined and target-level reports.\par
+\pard\li360 8. Global teardown completes report generation and cleanup.\par
+\pard\sa120\b Primary source locations\b0\par
+\pard\li360 `playwright.config.ts`; `config/auditConfig.ts`; `crawlers/WebsiteCrawler.ts`; `tests/website-audit.spec.ts`; `audits/`; `validators/`; `utils/domDetectors.ts`; `utils/evidence.ts`; `utils/browserSignals.ts`; `utils/issueGrouping.ts`; `reporters/HtmlReportGenerator.ts`; `.github/workflows/website-audit.yml`.\par
+\pard\sa240\par
+\pard\b\fs28 4. Website input, discovery and crawl behavior\par
+\pard\b0\fs22 Targets are defined in `test-data/audit-targets.csv` or `TARGETS_CSV`. CSV supports name, URL, enabled flag, maximum pages and maximum depth. The inspected file contains 59 target rows, of which 9 are enabled. The list contains real websites and controlled demo URLs, so it is not a production portfolio count.\par
+\pard\sa120\b Discovery sources\b0\par
+\pard\li360 • Base URL, header/nav/footer anchors, breadcrumb anchors and rendered HTML anchors.\par
+\pard\li360 • Common XML sitemap and HTML sitemap paths.\par
+\pard\li360 • XML URL sets and nested sitemap indexes.\par
+\pard\sa120\b Safeguards\b0\par
+\pard\li360 Same-domain filtering, URL normalization, duplicate removal, non-HTML extension filtering and skipping of mailto, tel, javascript, sms, data, blob, logout and sign-out paths are implemented. Redirect final URLs, response status and CAPTCHA/access-challenge state are retained.\par
+\pard\sa120\b Operational limits\b0\par
+\pard\li360 Defaults are maximum 75 pages, maximum depth 4, API validation concurrency 8, audit workers 2, navigation timeout 45 seconds and test timeout 240 seconds. Limits are configurable.\par
+\pard\sa120\b Practical limitations\b0\par
+\pard\li360 No guarantee exists for post-click links, infinite-scroll content, shadow-DOM links, every SPA route, search-generated pages, unauthenticated protected pages, or bot-blocked pages. Robots.txt/canonical/parameter policy is not evidenced as a complete crawl policy.\par
+\pard\sa240\par
+\pard\b\fs28 5. Viewport and responsive coverage\par
+\pard\b0\fs22 Five projects are configured: Desktop Full HD 1920x1080; Mobile Portrait 393x852; Mobile Landscape 852x393; iPad Pro Portrait 1024x1366; iPad Pro Landscape 1366x1024. Results preserve viewport, resolution, device pixel ratio, layout dimensions and visual viewport dimensions. Responsive and DOM detectors include mobile/tablet-sensitive logic.\par
+\pard\sa120 This is strong configuration coverage, but configuration is not proof that every page ran on every viewport. Historical examples frequently contained one viewport execution. A formal cross-viewport run coverage summary should be added.\par
+\pard\sa240\par
+\pard\b\fs28 6. Detailed implemented audit capability\par
+\pard\b0\fs22\b Visual and layout\b0\par
+\pard\li360 `VisualAudit` and `domDetectors.ts` inspect overlap, off-screen content, horizontal overflow, clipping, text overflow, hidden content, empty sections/cards/CTA areas, alignment, form-row alignment, grid/flex wrapping, responsive defects, font/layout instability and selected whitespace patterns. Human-vision mode, strict mode, ignore selectors and importance weights are configurable.\par
+\pard\sa100\b Evidence\b0\par
+\pard\li360 Full-page, above-fold, header and footer screenshots plus annotated diagnostic crops, original crops, selectors, bounding boxes, expected/actual text and suggested fixes.\par
+\pard\sa100\b Header/footer\b0\par
+\pard\li360 HeaderValidator and FooterValidator inspect common structure, visibility, links and layout patterns. They cannot prove branding correctness, semantic completeness or every menu state.\par
+\pard\sa100\b Links/navigation\b0\par
+\pard\li360 LinkValidator checks internal responses, 404/500 results, redirect chains, fragments/anchors, visible source elements and selected navigation patterns, with retries and special handling for fragments, logo links and back-to-top links.\par
+\pard\sa100\b Images\b0\par
+\pard\li360 ImageValidator checks missing source, request/HTTP failures, empty responses, broken rendering, alt text and distortion/upscale conditions, preserving URLs, selectors, failure type, severity and evidence.\par
+\pard\sa100\b Video/media\b0\par
+\pard\li360 VideoValidator detects native and embedded media, common providers, missing/failed media, unsupported formats, blocked frames and player failures. Cross-origin internals remain limited.\par
+\pard\sa100\b Forms/buttons\b0\par
+\pard\li360 FormValidator checks detected forms, fields, labels, visibility and required indicators without submitting. ButtonValidator checks visibility, enabled state, clickability, label quality, geometry, overlap and tap-target conditions.\par
+\pard\sa100\b Popup/context/search\b0\par
+\pard\li360 PopupValidator detects common modal, cookie, newsletter and overlay patterns. ContextMenuValidator supports context-menu checks. SearchFilterAudit performs bounded inference-based cases for search/filter controls, result states and reset behavior.\par
+\pard\sa100\b Accessibility\b0\par
+\pard\li360 Axe integration reports WCAG rule violations, with additional DOM checks for labels and landmarks. This is not complete manual keyboard, focus-order, screen-reader or user-task validation.\par
+\pard\sa100\b SEO\b0\par
+\pard\li360 SEOAudit checks title, description, canonical, H1/headings, Open Graph and robots metadata. It does not prove ranking, structured-data quality or search-engine indexing.\par
+\pard\sa100\b Performance\b0\par
+\pard\li360 PerformanceAudit records load time, DOMContentLoaded, FCP, LCP, CLS, total requests and resource bytes. This is diagnostic collection, not controlled percentile benchmarking or load testing.\par
+\pard\sa100\b Technical/deployment/security/content\b0\par
+\pard\li360 Modules cover console/network failures, deployment signals, security checks, content integrity and misdirected requests. These should not be described as penetration testing, compliance certification or full deployment validation.\par
+\pard\sa240\par
+\pard\b\fs28 7. Data model, issue quality and severity\par
+\pard\b0\fs22 Every issue can include ID, category, severity, target, URL, viewport, description, selector, evidence, expected result, actual result, business impact, suggested fix, browser/device, resolution and timestamp. Every check can include component, check name, PASS/FAIL/NOT_APPLICABLE, expected, actual, comment, recommendation, selector, evidence, bounding box, response status and console logs.\par
+\pard\sa120 Severity levels are Critical, High, Medium, Low and Suggestion. Severity gates can be configured to block CI at a selected threshold; default behavior is report-oriented. issueGrouping.ts normalizes related findings and has explicit image-failure grouping, but grouping has not been validated against a labelled root-cause corpus.\par
+\pard\sa240\par
+\pard\b\fs28 8. Reporting, evidence and historical work\par
+\pard\b0\fs22 HtmlReportGenerator creates combined and target-level website audit, broken-links, broken-images, video, responsive, performance, accessibility and SEO reports, plus JSON, Excel-compatible output, raw results, grouped issues, run history and batch summary. Allure results and Playwright attachments are configured.\par
+\pard\sa120 Historical inspection confirmed timestamped results and real screenshot evidence, including full-page, above-fold, header/footer and annotated defect images. The repository contained 47 JSON report files and 58 screenshots during review. These prove execution and evidence generation, not detection accuracy.\par
+\pard\sa240\par
+\pard\b\fs28 9. Reliability, operations and CI/CD\par
+\pard\b0\fs22 Implemented operational controls include retries, concurrency helpers, retry logic, run locking, safe file handling, logging, access-challenge detection, configurable timeouts, storage state, graceful network-idle fallback and quality gates. Traces and video are configurable and default to off to control cost.\par
+\pard\sa120 GitHub Actions runs on pull requests, manual dispatch and nightly schedule; it installs dependencies and browsers, builds, lints, runs the audit, uploads reports/evidence and can publish a GitHub Pages dashboard. Azure pipeline configuration and a Dockerfile are also present. Docker execution was not benchmarked.\par
+\pard\sa120 A local build check was attempted during assessment, but host PowerShell policy blocked `npm.ps1`; this prevented environment-level build verification and is not evidence of a TypeScript defect.\par
+\pard\sa240\par
+\pard\b\fs28 10. Compatibility and scope\par
+\pard\b0\fs22 The framework is technology-agnostic at rendered HTML/browser level. Custom HTML/CSS, Bootstrap, responsive corporate, landing and multipage sites are reasonable candidates. React, Next.js, Vue, Angular and other JavaScript-heavy sites are potentially compatible when content and routes render. WordPress, Elementor, Gutenberg, Drupal, Shopify and WooCommerce are potentially compatible but unverified by controlled platform fixtures. No platform-specific adapter or compatibility matrix was found. Checkout, payment and record-creation workflows are intentionally outside safe UI audit scope.\par
+\pard\sa240\par
+\pard\b\fs28 11. Accuracy and confidence\par
+\pard\b0\fs22 Precision, recall, F1, specificity, false-positive rate, false-negative rate and overall accuracy are UNKNOWN. Findings, timestamps and screenshots exist, but no manually adjudicated labels for true defects, false alarms, missed defects or verified clean cases were found. Existing issue totals must not be converted into accuracy percentages.\par
+\pard\sa120 Required next step: create a golden corpus of known defects and known-clean pages across components and all five viewports. Two reviewers should label findings, resolve disagreements and publish metrics by category, component, viewport and website.\par
+\pard\sa240\par
+\pard\b\fs28 12. Strengths\par
+\pard\b0\fs22\pard\li360 • Broad coverage from one generic execution model.\par
+\pard\li360 • Evidence attached to findings rather than only a score.\par
+\pard\li360 • Strong controls for crawl limits, timeouts, retries, storage state, workers and CI thresholds.\par
+\pard\li360 • Rich structured result model suitable for dashboards and trends.\par
+\pard\li360 • Safe form policy avoids submissions, payments, emails and record creation.\par
+\pard\li360 • Multiple reporting formats and target-level report separation.\par
+\pard\li360 • Modular design supports incremental enhancement.\par
+\pard\sa240\par
+\pard\b\fs28 13. Gaps and management risks\par
+\pard\b0\fs22\pard\li360 • Crawl completeness is bounded by page/depth caps and lack of stateful discovery.\par
+\pard\li360 • Geometry heuristics can flag intentional design patterns and miss inaccessible/non-DOM content.\par
+\pard\li360 • Accessibility is automated scanning, not complete WCAG validation.\par
+\pard\li360 • Performance is diagnostic, not statistically benchmarked.\par
+\pard\li360 • CMS/framework compatibility is unverified.\par
+\pard\li360 • Historical reports do not establish accuracy.\par
+\pard\li360 • Large-scale resource consumption has not been measured at 10, 50, 100 or 400+ websites.\par
+\pard\li360 • Dynamic content, third-party widgets, authentication, CAPTCHA and network variability affect reproducibility.\par
+\pard\sa240\par
+\pard\b\fs28 14. Recommended roadmap\par
+\pard\b P0 – establish measurement confidence\par
+\pard\b0\li360 Build golden corpus; publish precision/recall by category and viewport; add explicit crawl coverage and finding adjudication workflow.\par
+\pard\sa100\b P1 – close quality gaps\par
+\pard\b0\li360 Add stateful menus, accordions, tabs, modals, search, focus order and keyboard scenarios; add SPA route instrumentation, shadow-DOM policy, authenticated states and clearer redirect/parameter rules.\par
+\pard\sa100\b P2 – prove compatibility\par
+\pard\b0\li360 Add controlled fixtures for WordPress, React/Next, Vue, Angular, Shopify, Drupal and other priority platforms.\par
+\pard\sa100\b P3 – prove scale\par
+\pard\b0\li360 Benchmark throughput, CPU, RAM, disk, screenshot volume, timeout rate and report generation at 10/50/100/400 targets; add trend dashboards and coverage ratios.\par
+\pard\sa240\par
+\pard\b\fs28 15. Final management conclusion\par
+\pard\b0\fs22 Significant engineering effort has been invested in a reusable website audit platform rather than page-specific tests. It already delivers meaningful automated inspection across visual quality, responsiveness, content, navigation, media, accessibility, SEO, performance and technical health, with detailed evidence and CI/CD integration.\par
+\pard\sa120 The correct current positioning is: a broad automated audit and regression-triage platform that accelerates QA review and makes website defects visible with evidence. The next stage is to prove reliability through manual adjudication, explicit crawl coverage, stateful interaction testing and scalability measurement.\par
+\pard\sa240\par
+\pard\b\fs20 Evidence reviewed\b0\par
+\pard\fs18 `package.json`; `playwright.config.ts`; `config/auditConfig.ts`; `test-data/audit-targets.csv`; `crawlers/WebsiteCrawler.ts`; `tests/website-audit.spec.ts`; all files under `audits/`, `validators/`, `utils/`, `fixtures/`, `reporters/`; `global-setup.ts`; `global-teardown.ts`; `.github/workflows/website-audit.yml`; `azure-pipelines.yml`; `Dockerfile`; historical JSON reports and screenshots.\par
+}

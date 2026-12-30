@@ -1,0 +1,34 @@
+{
+  "assessment": "Playwright Website Audit Framework",
+  "date": "2026-12-28",
+  "scope": "Repository inspection only; no external audit executed",
+  "filesInspected": 139,
+  "historicalJsonReports": 47,
+  "historicalScreenshots": 58,
+  "csvTargetRows": 59,
+  "enabledCsvTargets": 9,
+  "configuredViewports": [
+    {"name":"Desktop Full HD","width":1920,"height":1080},
+    {"name":"Mobile Portrait","width":393,"height":852},
+    {"name":"Mobile Landscape","width":852,"height":393},
+    {"name":"iPad Pro Portrait","width":1024,"height":1366},
+    {"name":"iPad Pro Landscape","width":1366,"height":1024}
+  ],
+  "implementedCapabilityAreas": 20,
+  "partialCapabilityAreas": 15,
+  "unsupportedOrUnverifiedCapabilityAreas": 18,
+  "accuracy": {
+    "tp": null,
+    "fp": null,
+    "fn": null,
+    "tn": null,
+    "precision": null,
+    "recall": null,
+    "f1": null,
+    "specificity": null,
+    "reason": "No manually adjudicated findings or verified negative cases were found."
+  },
+  "aiLlmIntegration": false,
+  "buildVerification": "blocked: PowerShell execution policy prevented npm.ps1 invocation",
+  "evidence": ["playwright.config.ts","config/auditConfig.ts","crawlers/WebsiteCrawler.ts","tests/website-audit.spec.ts","audits/","validators/","utils/domDetectors.ts","utils/issueGrouping.ts",".github/workflows/website-audit.yml","reports/website-audit-report.json"]
+}

@@ -14,6 +14,25 @@ interface TargetCsvRow {
 }
 
 export function readAuditTargets(csvPath = auditConfig.targetsCsvPath): AuditTarget[] {
+  const baseUrl = process.env.BASE_URL?.trim();
+  if (baseUrl) {
+    const url = normalizeTargetUrl(baseUrl, 0);
+    const parsed = new URL(url);
+    const name = safeFileName(
+      process.env.AUDIT_TARGET_NAME?.trim() || parsed.hostname.replace(/^www\./, ''),
+      'website'
+    );
+    return [
+      {
+        name,
+        url,
+        enabled: true,
+        maxPages: parsePositiveNumber(process.env.MAX_PAGES, auditConfig.defaultMaxPages),
+        maxDepth: parsePositiveNumber(process.env.MAX_DEPTH, auditConfig.defaultMaxDepth)
+      }
+    ];
+  }
+
   const resolvedCsvPath = path.resolve(csvPath);
   if (!fs.existsSync(resolvedCsvPath)) {
     ensureParentDir(resolvedCsvPath);

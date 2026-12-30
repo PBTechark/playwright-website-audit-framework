@@ -4,7 +4,15 @@ This framework automatically reads website targets from CSV, crawls every discov
 
 ## Quick Start
 
-1. Add target websites to `test-data/audit-targets.csv` and enable the rows you want included in scheduled/manual runs. Pull requests use `test-data/audit-targets-pr.csv` for a smaller smoke audit; enable at least one approved target there before the first PR run.
+1. For a single website, set `BASE_URL` in `.env` (or pass it inline). This is the zero-configuration mode and takes precedence over the CSV. No page objects or page-specific code are required.
+
+```env
+BASE_URL=https://example.com
+MAX_PAGES=75
+MAX_DEPTH=4
+```
+
+For batch audits, leave `BASE_URL` unset and add target websites to `test-data/audit-targets.csv`. Pull requests use `test-data/audit-targets-pr.csv` for a smaller smoke audit.
 
 ```csv
 name,url,enabled,maxPages,maxDepth
@@ -24,6 +32,8 @@ npx playwright install
 ```bash
 npm run audit
 ```
+
+The command crawls same-domain navigation, breadcrumbs, header/footer links, HTML/XML sitemaps, and internal links; dynamically creates page/viewport tests; and writes HTML, JSON, Allure, screenshot, trace, and raw-evidence output under `reports/`, `screenshots/`, and `traces/`.
 
 ## Dashboard (frontend + backend)
 
